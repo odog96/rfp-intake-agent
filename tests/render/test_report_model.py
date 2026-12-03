@@ -43,13 +43,18 @@ from rfp_intake.render.report_model import (
     format_value,
     humanize_enum,
 )
+from tests.render.removed_fields import with_removed_fields, write_with_removed_fields
 
 RUNS_DIR = Path(__file__).resolve().parents[2] / "runs"
 
 
 @pytest.fixture(autouse=True)
-def _real_registry(fields_yaml_path) -> None:  # type: ignore[no-untyped-def]
-    os.environ["RFP_INTAKE_FIELDS_YAML_PATH"] = str(fields_yaml_path)
+def _real_registry(fields_yaml_path, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """config/fields.yaml, with the three variables removed on 3 December 2026
+    put back: many tests below use them as examples of their shape
+    (tests/render/removed_fields.py)."""
+    os.environ["RFP_INTAKE_FIELDS_YAML_PATH"] = str(
+        write_with_removed_fields(fields_yaml_path, tmp_path))
     get_registry.cache_clear()
 
 
@@ -231,7 +236,10 @@ def assert_nothing_lost(state: RunState, registry: Registry, model: ReportModel)
     # before a number is not a second value: "approximately 42 months" is on the
     # side of a page that says 42 months (run r-20261123-oct29-run4).
     for row in rows:
-        if not row.sides:
+        # A row following another variable's disagreement prints one side per
+        # document of that disagreement (3 December 2026, comment 3), not sides
+        # of a disagreement of its own; its pages are checked with every row's.
+        if not row.sides or row.depends_on is not None:
             continue
         own = next(
             c for line in row.values for e in line.entries
@@ -1099,11 +1107,10 @@ class TestArmsMatchedAcrossDocuments:
         [rf] = [rf for rf in state.resolved if rf.field_id == "design.parts"]
         assert rf.status == "needs_review"
         [top] = [r for g in model.groups for r in g.rows if r.field_id == "design.parts"]
-        printed = [part for part in top.below if part.heading]
-        assert printed and all(
-            part.reasons == [REASON_LOW_CONFIDENCE] for part in printed
-        ), [(p.heading, p.reasons) for p in printed]
-        assert not any(REASON_MANY_VALUES in p.reasons for p in printed)
+        # The arms are printed inside the row's own cell since 3 December 2026
+        # (comment 1), so the row gives the rule's reason.
+        assert REASON_LOW_CONFIDENCE in top.reasons, top.reasons
+        assert REASON_MANY_VALUES not in top.reasons
 
     def test_an_arm_one_document_lists_says_so_by_document_name(self) -> None:
         from tests.reconcile.test_scopes_across_documents import AMENDMENT, _entry, _rfp
@@ -1225,15 +1232,15 @@ class TestANotAConflictWrittenAsOneRow:
     pages that state its answer and lists every record in Appendix A."""
 
     def _state(self) -> RunState:
+        # Yes or No only since 3 December 2026 (Angus Gray, comment 7).
         c = _contradiction("visits.schedule_present", "not_a_conflict", [
-            ("yes_body", 13, "d-prot"), ("yes_body", 26, "d-prot"),
-            ("yes_appendix", 111, "d-prot"), ("no", 1, "d-rfp"),
+            ("true", 13, "d-prot"), ("true", 26, "d-prot"), ("false", 1, "d-rfp"),
         ], severity="low")
         c = c.model_copy(update={
-            "resolved_value": "yes_body", "winning_doc_id": "d-prot", "winning_record_index": 2,
+            "resolved_value": "true", "winning_doc_id": "d-prot", "winning_record_index": 2,
         })
-        rf = _rf("visits.schedule_present", "yes_body", status="needs_review",
-                 contradiction=c, quote="yes_body")
+        rf = _rf("visits.schedule_present", "true", status="needs_review",
+                 contradiction=c, quote="true")
         rf.sources = [r.provenance for r in c.records]
         return RunState(run_id="r-1", resolved=[rf], contradictions=[c])
 
@@ -1249,8 +1256,7 @@ class TestANotAConflictWrittenAsOneRow:
         # and report-usability-reviewer, 23 November 2026, on run6).
         assert row.where_notes == [get_registry().report_wording.others_checked]
         assert [(s.doc, s.text, s.quote, s.sources) for s in row.others] == [
-            ("Protocol", "Yes, in an appendix", "yes_appendix", "Protocol p.111"),
-            ("RFP", "No", "no", "RFP p.1"),
+            ("RFP", "No", "false", "RFP p.1"),
         ]
         [own, *under] = row.table
         assert own.where == "Protocol p.13, 26"
@@ -1258,9 +1264,7 @@ class TestANotAConflictWrittenAsOneRow:
         # disagreement, and a quote that is only the value again is left out
         # (report-usability-reviewer, on run6).
         assert [(t.kind, t.values, t.where) for t in under] == [
-            ("side", ['Also read in the Protocol: Yes, in an appendix — "yes_appendix"'],
-             "Protocol p.111"),
-            ("side", ["Also read in the RFP: No"], "RFP p.1"),
+            ("side", ['Also read in the RFP: No — "false"'], "RFP p.1"),
         ]
         assert row.decision_no is None
 
@@ -1269,7 +1273,7 @@ class TestANotAConflictWrittenAsOneRow:
         listed = {(e.value, e.sources) for e in model.evidence
                   if e.field_id == "visits.schedule_present"}
         assert {sources for _, sources in listed} == {
-            "Protocol p.13", "Protocol p.26", "Protocol p.111", "RFP p.1",
+            "Protocol p.13", "Protocol p.26", "RFP p.1",
         }
 
     def test_a_row_per_record_is_unchanged(self) -> None:
@@ -1470,25 +1474,44 @@ class TestARowFollowingAnotherDisagreement:
         [row] = [r for r in model.all_rows() if r.field_id == "interim.timing"]
         return row
 
-    def test_only_one_side_gives_a_timing(self) -> None:
+    def test_each_document_is_a_line_of_its_own(self) -> None:
+        """Angus Gray, 3 December 2026 (comment 3): "Could this be presented on
+        clearer separate lines as per each RFP document like in the row above?"
+        A document giving 0 analyses gives no timing because none is planned,
+        and says so with its own quote and page."""
         row = self._row(self._state("d-rfp"))
         assert row.depends_on == "Depends on Disagreement 1"
-        # The pages are in the Where cell, not in the sentence (29 October 2026).
-        assert row.follow_lines == [
-            "Only the RFP gives a timing: after 156 events.",
-            "If the protocol is right, there is no interim analysis to time.",
+        assert row.follow_lines == []
+        assert [(s.doc, s.text, s.quote, s.sources) for s in row.sides] == [
+            ("Protocol", "None planned, so no timing", "0", "Protocol p.98"),
+            ("RFP", "after 156 events", "q", "RFP p.4"),
         ]
-        assert row.follow_pages == "RFP p.4"
-        [printed] = row.table
-        assert (printed.values, printed.alert, printed.status, printed.where) == (
-            row.follow_lines, "Depends on Disagreement 1", "Review", "RFP p.4",
+        label, *sides = row.table
+        assert (label.variable, label.alert, label.status) == (
+            "Timing of each interim analysis", "Documents disagree — see Disagreement 1",
+            "Review",
         )
-        # The row's sides are the count's, so it has none of its own.
-        assert row.sides == []
+        assert [(t.values, t.where) for t in sides] == [
+            (['Protocol: None planned, so no timing — "0"'], "Protocol p.98"),
+            (['RFP: after 156 events — "q"'], "RFP p.4"),
+        ]
 
-    def test_the_second_sentence_needs_the_other_side_to_say_none(self) -> None:
+    def test_each_document_line_gives_only_its_own_timing(self) -> None:
+        """pipeline-rules-reviewer, 3 December 2026: every document's line held
+        every document's timing, beside that document's page only (rule 2)."""
+        state = self._state("d-rfp")
+        c = state.contradictions[0]
+        state.resolved.append(_rf(
+            "interim.timing", ["after 150 events"], status="needs_review", scope="total",
+            pages=(99,), doc="d-prot", kind="protocol", contradiction=c,
+        ))
+        sides = {s.doc: (s.text, s.sources) for s in self._row(state).sides}
+        assert sides["Protocol"] == ("after 150 events", "Protocol p.99")
+        assert sides["RFP"] == ("after 156 events", "RFP p.4")
+
+    def test_a_document_counting_other_analyses_is_silent_not_none(self) -> None:
         """Probed by the pipeline-rules-reviewer on 2026-10-12: a protocol count
-        of 2 printed "If the protocol is right, there is no interim analysis"."""
+        of 2 must not read as "none planned"."""
         state = self._state("d-rfp")
         c = state.contradictions[0]
         records = [c.records[0].model_copy(update={"value": "2"}), c.records[1]]
@@ -1497,8 +1520,10 @@ class TestARowFollowingAnotherDisagreement:
             rf.contradiction = c
         state.contradictions = [c]
         state.resolved[0].value = "2"
-        assert self._row(state).follow_lines == [
-            "Only the RFP gives a timing: after 156 events.",
+        sides = self._row(state).sides
+        assert [(s.doc, s.text, s.quote, s.sources) for s in sides] == [
+            ("Protocol", "Gives no timing", None, ""),
+            ("RFP", "after 156 events", "q", "RFP p.4"),
         ]
 
     def test_the_wording_comes_from_the_registry(self) -> None:
@@ -1508,8 +1533,7 @@ class TestARowFollowingAnotherDisagreement:
         fd = registry.get_field("interim.timing")
         fields = [
             f.model_copy(update={"follow_wording": FollowWording(
-                only_some="{docs}: {value}", if_others_right="not {others}",
-                when_others_say=["0"],
+                none_side="nothing to time", silent_side="silent", when_others_say=["0"],
             )}) if f is fd else f
             for f in registry.fields
         ]
@@ -1517,7 +1541,7 @@ class TestARowFollowingAnotherDisagreement:
             self._state("d-rfp"), registry.model_copy(update={"fields": fields}),
         )
         [row] = [r for r in model.all_rows() if r.field_id == "interim.timing"]
-        assert row.follow_lines == ["RFP: after 156 events", "not protocol"]
+        assert [s.text for s in row.sides] == ["nothing to time", "after 156 events"]
 
 
 def _whole_study_parts(model: ReportModel) -> list[Row]:
@@ -1594,7 +1618,7 @@ def _with_the_blinding_block(fields_yaml_path: Path, tmp_path: Path):  # type: i
     blinding.placebo_assumption, which is gone from the registry."""
     import yaml
 
-    data = yaml.safe_load(fields_yaml_path.read_text())
+    data = with_removed_fields(fields_yaml_path)
     group = next(g for g in data["groups"] if g["id"] == "blinding_monitoring")
     group["block"] = {
         "label": "Unblinded staff and monitoring",
@@ -1680,7 +1704,7 @@ class TestTheBlindingBlock:
         assert lines[:4] == [
             (0, 'Stated in the documents: Yes — "The Unblinded Pharmacist will be provided '
                 'access to the treatment assignment." (Protocol p.52)'),
-            (0, "Placebo matches the study drug: documents disagree (Disagreement 1)"),
+            (0, "Does the placebo match the study drug?: documents disagree (Disagreement 1)"),
             (1, 'Protocol p.53: "not_matching_stated"'),
             (1, 'RFP p.3: "matching_stated"'),
         ]
@@ -1981,10 +2005,17 @@ class TestModelTextAndQuotePages:
         from rfp_intake.render.report_model import _name_values
 
         fd = {f.id: f for f in get_registry().fields}
+        # A plain code word only in quotation marks: the bare "true" and "no"
+        # of a sentence are left alone.
         assert _name_values(
-            'Record 1 says "no" and no record disagrees; yes_appendix is p.111.',
+            'Record 1 says "false" and no record disagrees; true is p.111.',
             fd["visits.schedule_present"],
-        ) == 'Record 1 says "No" and no record disagrees; "Yes, in an appendix" is p.111.'
+        ) == 'Record 1 says "No" and no record disagrees; true is p.111.'
+        # A code word with an underscore wherever it stands.
+        words = format_value("not_matching_stated", fd["blinding.placebo_matching"])[0]
+        assert _name_values(
+            "Record 2 reads not_matching_stated on p.53.", fd["blinding.placebo_matching"],
+        ) == f'Record 2 reads "{words}" on p.53.'
 
     def test_a_record_number_names_its_document_and_page(self) -> None:
         from rfp_intake.render.report_model import _name_records

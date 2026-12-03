@@ -220,3 +220,88 @@ class TestAQuestionThatDoesNotArise:
         [row] = [r for r in wb["Fields"].iter_rows(values_only=True) if r[1] == label]
         assert (row[2], row[3]) == ("N/A", "Confirmed")
         assert all(r[1] != label for r in wb["Review Queue"].iter_rows(values_only=True))
+
+
+UNBLINDED = "blinding.unblinded_staff_stated"
+PLACEBO = "blinding.placebo_matching"
+DESIGN = "blinding.design"
+
+
+def _gated(*records: FieldRecord) -> list[ResolvedField]:
+    state = RunState(run_id="t", records=list(records))
+    state = state.model_copy(update=reconcile_node(state))
+    return gate_node(state)["resolved"]
+
+
+def _unblinded(gated: list[ResolvedField]) -> ResolvedField:
+    [answer] = [rf for rf in gated if rf.field_id == UNBLINDED]
+    return answer
+
+
+class TestTheUnblindedRow:
+    """Angus Gray, 3 December 2026 (comment 15) and decision B of
+    docs/PLAN_2026-12-03.md: one row, "Are unblinded staff and monitoring
+    required?". Open-label: N/A. Stated: the documents' answer, Confirmed.
+    Not stated: worked out from the placebo row, read Review with the reason."""
+
+    def test_the_rules_are_in_configuration_in_this_order(self) -> None:
+        rules = get_registry().get_field(UNBLINDED).resolution_rules
+        assert [(r.when_field, r.when_value_in, r.value, r.status, r.only_when_unanswered)
+                for r in rules] == [
+            (DESIGN, ["open_label"], None, "not_applicable", False),
+            (PLACEBO, ["not_matching_stated"], "very_likely", None, True),
+            (PLACEBO, ["matching_stated"], "unlikely", None, True),
+        ]
+
+    def test_open_label_is_not_applicable_whatever_a_document_says(self) -> None:
+        answer = _unblinded(_gated(
+            _record(DESIGN, "blinding_monitoring", "open_label", 3),
+            _record(UNBLINDED, "blinding_monitoring", "true", 52),
+        ))
+        assert (answer.value, answer.status) == (None, "not_applicable")
+        assert [p.page for p in answer.sources] == [3]
+
+    @pytest.mark.parametrize(("placebo", "value"), [
+        ("not_matching_stated", "very_likely"), ("matching_stated", "unlikely"),
+    ])
+    def test_unstated_is_worked_out_from_the_placebo_and_reviewed(
+        self, placebo: str, value: str,
+    ) -> None:
+        answer = _unblinded(_gated(
+            _record(DESIGN, "blinding_monitoring", "double_blind", 3),
+            _record(PLACEBO, "blinding_monitoring", placebo, 53),
+        ))
+        assert answer.value == value
+        assert answer.status == "needs_review"
+        assert answer.review_note and "no document states it" in answer.review_note
+        assert [p.page for p in answer.sources] == [53], "the placebo passage is the evidence"
+
+    @pytest.mark.parametrize("stated", ["true", "false"])
+    def test_a_stated_answer_wins_and_is_confirmed(self, stated: str) -> None:
+        answer = _unblinded(_gated(
+            _record(DESIGN, "blinding_monitoring", "double_blind", 3),
+            _record(PLACEBO, "blinding_monitoring", "not_matching_stated", 53),
+            _record(UNBLINDED, "blinding_monitoring", stated, 54),
+        ))
+        assert (answer.value, answer.status) == (stated, "confirmed")
+        assert [p.page for p in answer.sources] == [54]
+
+    def test_a_disputed_placebo_leaves_the_row_unanswered(self) -> None:
+        """The known limitation in reconcile/rules.py: a contradiction carries no
+        resolved value until ADJUDICATE has judged it, so no rule fires."""
+        placebo = [
+            _record(PLACEBO, "blinding_monitoring", "not_matching_stated", 53),
+            _record(PLACEBO, "blinding_monitoring", "matching_stated", 3),
+        ]
+        placebo[1].provenance = Provenance(doc_id="doc-2", doc_kind="rfp", page=3)
+        answer = _unblinded(_gated(*placebo))
+        assert (answer.value, answer.status) == (None, "not_found")
+
+    def test_the_rule_values_are_never_offered_to_the_extraction_model(self) -> None:
+        from rfp_intake.domain.dynamic import build_extraction_model
+
+        fd = get_registry().get_field(UNBLINDED)
+        assert {"very_likely", "unlikely"} == set(fd.rule_values)
+        assert not set(fd.rule_values) & set(fd.values or [])
+        schema = build_extraction_model(fd.group, get_registry()).model_json_schema()
+        assert "very_likely" not in str(schema)

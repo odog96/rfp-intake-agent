@@ -319,7 +319,31 @@ def schedule_marks(run: Run, fact: Fact) -> Result:
         f" — {', '.join(problems)}" if problems else "")
 
 
+def no_period(run: Run, fact: Fact) -> Result:
+    """No answered row of `field` gives `key` the value `value`, and no visit
+    column of the counted schedule names it by any of `words`: the evidence
+    report.pdf's "no run-in" rests on (Angus Gray, 3 December 2026)."""
+    rows = [r for r in run.rows_of(fact["field"]) if r.get("status") in ANSWERED
+            and isinstance(r.get("value"), dict) and r["value"].get(fact["key"]) == fact["value"]]
+    schedule, why = _schedule(run, fact)
+    if schedule is None:
+        return FAIL, why
+    words = [_flat(w) for w in fact["words"]]
+    columns = [c for c in schedule.get("columns", [])
+               if any(w in _flat(f"{c.get('period')} {c.get('timing') or ''}") for w in words)]
+    problems = []
+    if rows:
+        problems.append(f"{len(rows)} row(s) give {fact['key']} {fact['value']}: "
+                        + _describe_rows(rows))
+    if columns:
+        problems.append("columns name it: " + "; ".join(str(c.get("period")) for c in columns))
+    detail = (f"{len(schedule.get('columns', []))} visit columns, none naming it; "
+              f"no row gives {fact['value']}")
+    return _verdict(not problems), "; ".join(problems) if problems else detail
+
+
 KINDS: dict[str, Callable[[Run, Fact], Result]] = {
+    "no_period": no_period,
     "schedule_counts": schedule_counts,
     "schedule_marks": schedule_marks,
     "one_row": one_row,

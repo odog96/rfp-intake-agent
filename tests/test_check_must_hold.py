@@ -166,10 +166,54 @@ def _duration_run(check: ModuleType, rfp_value: Any) -> Any:
 
 
 def _fact_5() -> dict[str, Any]:
+    """Fact 5 as it was until it was retired on 3 December 2026 (decision C of
+    docs/PLAN_2026-12-03.md): kept here because it is the one fact that tests a
+    disagreement read by an amount and a scope."""
+    return {
+        "id": 5, "kind": "disagreement", "field": "timeline.total_duration", "scope": "study",
+        "sides": [
+            {"from": "amendment", "amount": {"n": 42, "unit": ["month", "months"]}},
+            {"from": "rfp", "amount": {"n": 40, "unit": ["month", "months"]}},
+        ],
+    }
+
+
+def _no_run_in_run(check: ModuleType, periods: list[str], component: str) -> Any:
+    return check.Run({
+        "resolved_fields": [
+            {"field_id": "timeline.periods", "status": "confirmed",
+             "value": {"component": component, "duration": "28 days"},
+             "sources": [{"doc_id": "am", "doc_kind": "amendment", "page": 13}]},
+        ],
+        "schedules": [{
+            "doc_id": "am", "heading": "Table 1: Schedule of Events", "counted": True,
+            "columns": [{"period": p, "timing": ""} for p in periods],
+        }],
+    })
+
+
+def _fact_17() -> dict[str, Any]:
     import yaml
 
     facts = yaml.safe_load((ROOT / "eval" / "golden" / "sample_pair_must_hold.yaml").read_text())
-    return next(f for f in facts["facts"] if f["id"] == 5)
+    return next(f for f in facts["facts"] if f["id"] == 17)
+
+
+def test_fact_17_passes_with_no_run_in_row_or_column(check: ModuleType) -> None:
+    run = _no_run_in_run(check, ["Screening", "Month 1", "EOT/ETD"], "screening")
+    assert check.no_period(run, _fact_17())[0] == "PASS"
+
+
+@pytest.mark.parametrize(("periods", "component"), [
+    (["Screening", "Run-in", "Month 1"], "screening"),
+    (["Screening", "Lead-in Day -7", "Month 1"], "screening"),
+    (["Screening", "Month 1"], "run_in"),
+])
+def test_fact_17_fails_on_a_run_in_column_or_row(
+    check: ModuleType, periods: list[str], component: str,
+) -> None:
+    run = _no_run_in_run(check, periods, component)
+    assert check.no_period(run, _fact_17())[0] == "FAIL"
 
 
 @pytest.mark.parametrize("rfp_value", ["40 month study duration", "40 months"])

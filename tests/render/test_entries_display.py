@@ -20,6 +20,8 @@ from rfp_intake.domain.schemas import (
     Provenance,
     ResolvedField,
     RunState,
+    Schedule,
+    ScheduleColumn,
 )
 from rfp_intake.render.report_model import ReportModel, Row, build_report_model
 from tests.render.test_report_model import assert_nothing_lost
@@ -114,15 +116,9 @@ def _timeline() -> list[FieldRecord]:
     ]
 
 
-def _durations() -> list[FieldRecord]:
-    return [
-        _rec("timeline.total_duration", "42 months", "study", AM, 24, "42 months"),
-        _rec("timeline.total_duration", "40 months", "study", RFP, 3, "40 months"),
-    ]
-
-
 def _report(
     records: list[FieldRecord], page_texts: dict[str, dict[int, str]] | None = None,
+    schedules: list[Schedule] | None = None,
 ) -> tuple[RunState, ReportModel]:
     """The report of `records`, through NORMALIZE, RECONCILE and GATE. Each
     document's `page_texts` where given: a passage two rows share is found only
@@ -141,6 +137,7 @@ def _report(
                      page_texts=texts.get(RFP, {})),
         ],
         records=records,
+        schedules=schedules or [],
     )
     state.records = normalize_node(state)["records"]
     out = reconcile_node(state)
@@ -230,13 +227,16 @@ class TestArms:
         # The approved GATE exception: the documents agree, so the row confirms.
         assert row.status == "confirmed"
         assert row.values[0].sources == "Amendment p.15; RFP p.3"
-        # 29 October 2026: each arm is a row of its own under the headline, its
-        # name in bold, its lines as the value, its own status and pages.
+        # Angus Gray, 3 December 2026 (comment 1): the arms are printed inside
+        # the variable's own Value cell, each arm's name in bold and its lines
+        # under it, with one status and one Where for the row.
         assert _printed(row) == [
             ("Cohorts / arms / dose levels / parts", "2 arms, randomized 1:1", "Confirmed",
              "Amendment p.15; RFP p.3"),
-            ("Arm 1 — NEOD001 plus standard of care", "", "Confirmed", "Amendment p.15; RFP p.3"),
-            ("Arm 2 — Placebo plus standard of care", "", "Confirmed", "Amendment p.15; RFP p.3"),
+        ]
+        bold = [b.text for b in row.table[0].lines if b.bold]
+        assert bold == [
+            "Arm 1 — NEOD001 plus standard of care", "Arm 2 — Placebo plus standard of care",
         ]
         assert row.table[0].notes == row.where_notes
 
@@ -255,14 +255,16 @@ class TestArms:
         _, model = _report(_arms(rfp_placebo_n=118))
         row = _row(model, "design.parts")
         lines = _lines(row)
-        # Each side is a row of its own under the arm, with its own pages.
+        # Each side is a row of its own under the variable, with its own pages;
+        # the arm's name heads the first.
         i = lines.index("Arm 2 — Placebo plus standard of care")
         assert lines[i + 3:] == [
-            "  Subjects: documents differ — 130",
+            "Arm 2 — Placebo plus standard of care: Subjects: documents differ — 130",
             "  Subjects: documents differ — 118",
         ]
         assert _printed(row)[-2:] == [
-            ("", "Subjects: documents differ — 130", "Review", "Amendment p.15"),
+            ("Arm 2 — Placebo plus standard of care", "Subjects: documents differ — 130",
+             "Review", "Amendment p.15"),
             ("", "Subjects: documents differ — 118", "Review", "RFP p.3"),
         ]
         # The arm's own "Subjects:" line is not printed with one side's number.
@@ -283,7 +285,8 @@ class TestArms:
         _, model = _report(records)
         row = _row(model, "design.parts")
         lines = _lines(row)
-        assert ("", "Dose: documents differ — 24 mg/kg IV infusion", "Review",
+        assert ("Arm 1 — NEOD001 plus standard of care",
+                "Dose: documents differ — 24 mg/kg IV infusion", "Review",
                 "Amendment p.15") in _printed(row)
         assert ("", "Dose: documents differ — 12 mg/kg", "Review", "RFP p.3") in _printed(row)
         assert "  Dose: 24 mg/kg IV infusion, every 28 days" not in lines
@@ -297,10 +300,10 @@ class TestArms:
         _, model = _report(records)
         row = _row(model, "design.parts")
         # RECONCILE's note, as Flagged for review words it, in grey under the
-        # arm's own pages: the RFP's page is not one of them.
-        [arm_2] = [t for t in row.table if t.variable.startswith("Arm 2")]
-        assert (arm_2.status, arm_2.where) == ("Review", "Amendment p.15")
-        assert "Listed only in Amendment, not in RFP." in arm_2.notes
+        # row's pages, now that an arm has no Where of its own (comment 1).
+        [only] = row.table
+        assert only.status == "Review"
+        assert "Listed only in Amendment, not in RFP." in only.notes
         assert row.status == "needs_review"
 
     def test_text_entries_from_an_older_run_keep_the_default_rows(self) -> None:
@@ -415,86 +418,87 @@ class TestVisitFrequency:
         assert (part_b.scope, part_b.where) == ("Part: Part B", "Amendment p.30")
 
 
-def _whole_study(row: Row) -> list[tuple[str, str, str, str]]:
-    """The printed rows from the "Whole study" line of the patient timeline on."""
-    printed = _printed(row)
-    i = next(i for i, p in enumerate(printed) if p[0] == "Whole study")
-    return printed[i:]
+def _schedule(*periods: str) -> Schedule:
+    """A counted Schedule of Events on amendment p.26 with one column per period."""
+    return Schedule(
+        doc_id=AM, heading="Schedule of Events", pages=[26],
+        columns=[ScheduleColumn(period=p, pages=[26]) for p in periods],
+    )
 
 
 class TestTimeline:
-    """Fix 7: the components; since 29 October 2026 (Angus Gray) the whole
-    study's duration and the time window to budget for are rows under the
-    patient timeline (`shown_under`), each with its own status and pages."""
+    """Fix 7: the components. Angus Gray, 3 December 2026: the time window to
+    budget for and the whole-study duration are removed (comments 13 and 14);
+    screening and run-in are one line (comment 10); each line gives the answer
+    first and the days in brackets (comment 9); an open-label extension line
+    answers Yes or No (comment 11)."""
 
-    def test_the_approved_layout_with_the_duration_disagreement(self) -> None:
-        state, model = _report(_timeline() + _durations())
+    def test_the_approved_layout_of_3_december(self) -> None:
+        _, model = _report(_timeline())
         row = _row(model, "timeline.periods")
-        [no] = [d.no for d in model.decisions if d.field_id == "timeline.total_duration"]
-        # The label row has no value, status or pages of its own: no page
-        # reference is left in a Value cell.
+        # The label row has no value, status or pages of its own.
         assert [v.text for v in row.values] == [""]
         assert _printed(row)[0] == ("Patient timeline", "", "", "")
-        # Every period `always` lists, in the order of `component`, a document
-        # stating it or not; then the periods it does not list (`other`), each
-        # under its own name; then the two variables shown under the timeline.
         assert _lines(row) == [
-            "Screening: 28 days before first dose",
-            "Run-in: Not found in the documents",
+            "Screening / run-in: 28 days before first dose; run-in not found in the documents",
             "Treatment: 18 months after enrolment ends",
             "Follow-up: Every 3 months until the last event is adjudicated",
             "Overall patient participation: Not found in the documents",
             "Enrolment: 24 months",
             "End of treatment visit: 28–35 days after last dose",
-            "Time window to budget for: Not found in the documents",
-            f"Whole study: Documents disagree — see Disagreement {no}",
-            '  Amendment: 42 months',
-            '  RFP: 40 months',
         ]
-        # Each period's own pages; a stretch no document gives has none.
         printed = _printed(row)
-        # Confirmed: every period here comes from one document and none is worded
-        # two ways, so GATE reads the display as one answer (gate/__init__.py,
-        # periods_agree).
+        # No schedule was counted, so nothing shows the run-in is not there: the
+        # line says it was not found, and reads Review (rule 3).
         assert printed[1] == (
-            "Screening", "28 days before first dose", "Confirmed", "Amendment p.13")
-        assert printed[2] == ("Run-in", "Not found in the documents", "Review", "")
-        # The "Not found" says what it refers to (angus-asks L13): run6's
-        # "Run-in" line gave no pages and no reason (report-usability-reviewer).
-        [run_in] = [t for t in row.table if t.variable == "Run-in"]
-        assert run_in.notes == [get_registry().report_wording.period_not_found]
-        # The disagreement's sides are rows right under "Whole study", each
-        # with its own pages (Angus Gray: "and then the information about
-        # where it's found the disagreement").
-        assert _whole_study(row) == [
-            ("Whole study", f"Documents disagree — see Disagreement {no}", "Review", ""),
-            ("", 'Amendment: 42 months', "", "Amendment p.24"),
-            ("", 'RFP: 40 months', "", "RFP p.3"),
-        ]
-        # The whole study's disagreement keeps its number and its own label.
-        [decision] = [d for d in model.decisions if d.no == no]
-        assert decision.label == "Whole study duration"
-        # Neither variable shown under the timeline has a row of its own.
-        assert not [r for g in model.groups for r in g.rows
-                    if r.field_id in ("timeline.total_duration", "timeline.budget_window")]
+            "Screening / run-in",
+            "28 days before first dose; run-in not found in the documents",
+            "Review", "Amendment p.13",
+        )
+        # The "no passage describes this stage" note would read as being about
+        # screening too, so the cell's own words say it instead.
+        [screening] = [t for t in row.table if t.variable == "Screening / run-in"]
+        assert get_registry().report_wording.period_not_found not in screening.notes
+        assert not any(t.variable in ("Time window to budget for", "Whole study", "Run-in")
+                       for t in row.table)
 
-    def test_a_window_on_the_rfps_side_of_the_disagreement_says_so(self) -> None:
-        # report-usability-reviewer, 23 November 2026: run6 printed the RFP's
-        # "40 month study duration" as the Confirmed time window to budget for,
-        # one line above the same passage as the RFP's side of Disagreement 2.
-        # The status stays GATE's; a grey note names the disagreement.
-        _, model = _report(_timeline() + _durations() + [
-            _rec("timeline.budget_window", "40 months", None, RFP, 3,
-                 "Study Duration 40 months; enrollment over 24 months"),
-        ], page_texts={RFP: {3: "Study Duration 40 months; enrollment over 24 months"}})
+    def test_a_counted_schedule_with_no_run_in_column_says_no_run_in(self) -> None:
+        _, model = _report(_timeline(), schedules=[_schedule("Screening", "Month 1", "Month 2")])
         row = _row(model, "timeline.periods")
-        [no] = [d.no for d in model.decisions if d.field_id == "timeline.total_duration"]
-        [window] = [t for t in row.table if t.variable == "Time window to budget for"]
-        assert (window.values, window.where) == (["40 months"], "RFP p.3")
-        assert window.notes == [f"The RFP's side of Disagreement {no} quotes the same passage."]
-        # The whole study's own row says nothing of the kind: it is the disagreement.
-        [whole] = [t for t in row.table if t.variable == "Whole study"]
-        assert not any("quotes the same passage" in n for n in whole.notes)
+        [screening] = [t for t in row.table if t.variable == "Screening / run-in"]
+        assert screening.values == ["28 days before first dose; no run-in"]
+        assert screening.status == "Confirmed"
+        # The schedule's page is cited beside the screening passage's.
+        assert screening.where == "Amendment p.13, 26"
+        absent = get_registry().get_field("timeline.periods").display
+        assert absent.absent["run_in"].note in screening.notes  # type: ignore[union-attr]
+
+    def test_a_schedule_with_a_run_in_column_does_not_say_no_run_in(self) -> None:
+        _, model = _report(
+            _timeline(), schedules=[_schedule("Screening", "Run-in", "Month 1")],
+        )
+        [screening] = [t for t in _row(model, "timeline.periods").table
+                       if t.variable == "Screening / run-in"]
+        assert screening.values == [
+            "28 days before first dose; run-in not found in the documents"]
+        assert screening.status == "Review"
+
+    def test_a_run_in_a_document_states_is_printed_after_the_screening(self) -> None:
+        _, model = _report(_timeline() + [_rec(
+            "timeline.periods", {"component": "run_in", "label": "Run-in",
+                                 "duration": "14 days"},
+            None, AM, 14, "Run-in 14 days",
+        )])
+        [screening] = [t for t in _row(model, "timeline.periods").table
+                       if t.variable == "Screening / run-in"]
+        assert screening.values == ["28 days before first dose; run-in 14 days"]
+        assert (screening.status, screening.where) == ("Confirmed", "Amendment p.13, 14")
+
+    def test_neither_screening_nor_run_in_found_says_so_once(self) -> None:
+        _, model = _report(_timeline()[2:3])
+        [screening] = [t for t in _row(model, "timeline.periods").table
+                       if t.variable == "Screening / run-in"]
+        assert screening.values == ["Not found in the documents"]
 
     def test_a_timeline_in_review_gives_its_reason_in_flagged_for_review(self) -> None:
         # pipeline-rules-reviewer, final reading, 23 November 2026: listed in
@@ -510,96 +514,6 @@ class TestTimeline:
         ])
         [row] = [r for r in model.review_rows() if r.field_id == f]
         assert row.reasons and all(row.reasons)
-
-    def test_a_passage_two_lines_share_is_named_under_both(self) -> None:
-        # pipeline-rules-reviewer, final reading, 23 November 2026: the note
-        # naming the disagreement that quotes a line's own passage was printed
-        # under the first line only, so the next line, on the same words, read
-        # as settled.
-        passage = ("Subjects will be treated until approximately 156 events and followed "
-                   "for survival; the total study duration is approximately 42 months.")
-        f = "timeline.periods"
-        records = [
-            _rec(f, {"component": "screening", "label": "Screening",
-                     "duration": "28 days before first dose"}, None, AM, 13,
-                 "Screening 28 days before first dose"),
-            _rec(f, {"component": "treatment", "label": "Treatment",
-                     "duration": "until approximately 156 events"}, None, AM, 15, passage),
-            _rec(f, {"component": "follow_up", "label": "Follow-up",
-                     "duration": "for survival"}, None, AM, 15, passage),
-            _rec("timeline.total_duration", "42 months", "study", AM, 15,
-                 "the total study duration is approximately 42 months"),
-            _rec("timeline.total_duration", "40 months", "study", RFP, 3, "40 months"),
-        ]
-        _, model = _report(records, page_texts={AM: {15: passage}, RFP: {3: "40 months"}})
-        row = _row(model, "timeline.periods")
-        [no] = [d.no for d in model.decisions if d.field_id == "timeline.total_duration"]
-        note = f"The Amendment's side of Disagreement {no} quotes the same passage."
-        notes = {t.variable: t.notes for t in row.table if t.variable}
-        assert note in notes["Treatment"] and note in notes["Follow-up"]
-
-    def test_every_wording_of_the_whole_study_is_a_side_with_its_pages(self) -> None:
-        # Run r-20261012-stage4check2 printed four wordings on one line; each
-        # is now a row of its own, beside the page that states it.
-        long = "approximately 42 months, including the enrollment and treatment periods"
-        records = _timeline() + _durations() + [
-            _rec("timeline.total_duration", long, "study", AM, 15, long),
-        ]
-        _, model = _report(records)
-        row = _row(model, "timeline.periods")
-        sides = _whole_study(row)[1:]
-        assert ("", f"Amendment: {long}", "", "Amendment p.15") in sides
-        assert ("", 'RFP: 40 months', "", "RFP p.3") in sides
-        assert ("", "Amendment: 42 months", "", "Amendment p.24") in sides
-        assert len(sides) == 3
-
-    @pytest.mark.parametrize("rfp_says", ["3.5 years", "about three and a half years"])
-    def test_without_one_unit_each_side_is_printed_as_it_reads(self, rfp_says: str) -> None:
-        # Amounts of two units, or a document with no amount at all: nothing is
-        # converted or left out, each side is printed as it reads.
-        records = _timeline() + [
-            _rec("timeline.total_duration", "42 months", "study", AM, 24, "42 months"),
-            _rec("timeline.total_duration", rfp_says, "study", RFP, 3, rfp_says),
-        ]
-        _, model = _report(records)
-        assert _whole_study(_row(model, "timeline.periods"))[1:] == [
-            ("", 'Amendment: 42 months', "", "Amendment p.24"),
-            ("", f'RFP: {rfp_says}', "", "RFP p.3"),
-        ]
-
-    @pytest.mark.parametrize("wording", [
-        "approximately 42 months", "42 months to 48 months", "3 years 6 months",
-    ])
-    def test_a_wording_is_printed_in_full(self, wording: str) -> None:
-        # Prompt B item 7: nothing is cut to an amount on a side.
-        records = _timeline() + [
-            _rec("timeline.total_duration", wording, "study", AM, 24, wording),
-            _rec("timeline.total_duration", "40 months", "study", RFP, 3, "40 months"),
-        ]
-        _, model = _report(records)
-        assert _whole_study(_row(model, "timeline.periods"))[1] == (
-            "", f'Amendment: {wording}', "", "Amendment p.24",
-        )
-
-    def test_a_document_with_two_values_gives_each_with_its_page(self) -> None:
-        # Two wordings that read differently are two values; neither is left out.
-        records = _timeline() + [
-            _rec("timeline.total_duration", "about 3.5 years", "study", AM, 15,
-                 "about 3.5 years"),
-            _rec("timeline.total_duration", "about 4 years", "study", AM, 24, "about 4 years"),
-            _rec("timeline.total_duration", "40 months", "study", RFP, 3, "40 months"),
-        ]
-        _, model = _report(records)
-        sides = _whole_study(_row(model, "timeline.periods"))[1:]
-        assert ("", "Amendment: about 3.5 years", "", "Amendment p.15") in sides
-        assert ("", "Amendment: about 4 years", "", "Amendment p.24") in sides
-        assert ("", 'RFP: 40 months', "", "RFP p.3") in sides
-
-    def test_without_a_disagreement_the_whole_study_row_gives_its_value(self) -> None:
-        _, model = _report(_timeline() + _durations()[:1])
-        assert _whole_study(_row(model, "timeline.periods")) == [
-            ("Whole study", "42 months", "Confirmed", "Amendment p.24"),
-        ]
 
     def test_an_additional_period_has_a_line_only_where_a_document_states_it(
         self,
@@ -624,6 +538,37 @@ class TestTimeline:
         ole = lines.index("Open-label extension: OLE study, up to 2 years")
         assert lines[ole + 1].startswith("Overall patient participation")
         assert not any(line.startswith("Long-term follow-up") for line in lines)
+
+    @pytest.mark.parametrize(("part", "says"), [
+        ("no", "Open-label extension: No — separate open-label extension study of NEOD001 "
+               "(budgeted separately)"),
+        ("yes", "Open-label extension: Yes — OLE period, up to 2 years"),
+    ])
+    def test_an_open_label_extension_line_answers_yes_or_no(self, part: str, says: str) -> None:
+        """Angus Gray, 3 December 2026 (comment 11): the line answers whether
+        there is an open-label extension in this study's budget."""
+        label = ("Separate open-label extension study of NEOD001" if part == "no"
+                 else "OLE period")
+        value = {"component": "open_label_extension", "label": label,
+                 "part_of_this_study": part}
+        if part == "yes":
+            value["duration"] = "up to 2 years"
+        _, model = _report(_timeline() + [_rec(
+            "timeline.periods", value, None, AM, 13, f"{label} up to 2 years",
+        )])
+        assert says in _lines(_row(model, "timeline.periods"))
+
+    def test_a_participation_that_depends_on_enrolment_says_so_first(self) -> None:
+        """Angus Gray, 3 December 2026 (comment 12)."""
+        _, model = _report(_timeline() + [_rec(
+            "timeline.periods",
+            {"component": "overall_participation", "label": "Overall participation",
+             "duration": "about 18 to 42 months, depending on when the patient enrolled"},
+            None, AM, 15, "about 18 to 42 months, depending on when the patient enrolled",
+        )])
+        assert ("Overall patient participation: Varies with when the patient enrols: "
+                "about 18 to 42 months, depending on when the patient enrolled") in _lines(
+            _row(model, "timeline.periods"))
 
     def test_a_line_takes_the_periods_name_from_the_passage_it_cites(self) -> None:
         """pipeline-rules-reviewer, 23 November 2026: the name came from the
@@ -670,7 +615,8 @@ class TestTimeline:
         ])
         printed = _printed(_row(model, "timeline.periods"))
         assert not any(p[1].startswith("Label: documents differ") for p in printed)
-        assert ("Screening", "28 days", "Confirmed", "Amendment p.20; RFP p.3") in printed
+        assert ("Screening / run-in", "28 days; run-in not found in the documents", "Review",
+                "Amendment p.20; RFP p.3") in printed
 
     def test_a_line_takes_its_words_from_a_passage_that_states_them(self) -> None:
         """pipeline-rules-reviewer, 23 November 2026: the more confident record
@@ -698,8 +644,9 @@ class TestTimeline:
              "start": "Month 1", "end": "Month 25"},
             None, AM, 15, "Treatment 24 months, Month 1 to Month 25",
         )])
-        # Angus Gray's model line: "28 days, Day -28 to Day 1".
-        assert "Treatment: 24 months, Month 1 to Month 25" in _lines(
+        # Angus Gray, 3 December 2026 (comment 9): "28 days (Day -28 to Month
+        # 1-Day 1)", the answer first and the days in brackets.
+        assert "Treatment: 24 months (Month 1 to Month 25)" in _lines(
             _row(model, "timeline.periods"))
 
     def test_each_documents_own_quote_is_in_appendix_a(self) -> None:
@@ -738,23 +685,13 @@ class TestTimeline:
         assert ("End of treatment visit", "28–35 days after last dose", "Confirmed",
                 "Amendment p.24") in printed
 
-    def test_a_variable_shown_under_the_timeline_with_no_value_still_has_its_row(
-        self,
-    ) -> None:
-        _, model = _report(_timeline())
-        printed = _printed(_row(model, "timeline.periods"))
-        assert printed[-2:] == [
-            ("Time window to budget for", "Not found in the documents", "Review", ""),
-            ("Whole study", "Not found in the documents", "Review", ""),
-        ]
-
 
 def test_extraction_json_keeps_the_statements_so_a_rerender_prints_the_same_rows() -> None:
     # Run r-20261012-stage4check's extraction.json had no statements, so a
     # re-render printed these three fields as default rows.
     from rfp_intake.render.json_renderer import build_extraction_document
 
-    state, model = _report(_arms() + _visits() + _timeline() + _durations())
+    state, model = _report(_arms() + _visits() + _timeline())
     saved = json.loads(json.dumps(build_extraction_document(state, get_registry())))
     again = RunState(
         run_id=state.run_id, documents=state.documents,
@@ -847,7 +784,7 @@ def test_only_a_row_taller_than_a_page_is_cut(start: int, tall: int) -> None:
 def test_the_pdf_prints_the_three_rows() -> None:
     from rfp_intake.render.pdf_renderer import build_report_pdf
 
-    state, _ = _report(_arms() + _visits() + _timeline() + _durations())
+    state, _ = _report(_arms() + _visits() + _timeline())
     pdf = build_report_pdf(state, get_registry(), generated_at="2026-10-12")
     doc = pymupdf.open(stream=pdf, filetype="pdf")  # type: ignore[no-untyped-call]
     text = " ".join("\n".join(page.get_text() for page in doc).split())  # type: ignore[attr-defined]
@@ -859,8 +796,7 @@ def test_the_pdf_prints_the_three_rows() -> None:
         "Stopped early Every 3 months after the early-discontinuation visit "
         "(budgeted separately)",
         "Patient timeline",
-        "Whole study Documents disagree — see Disagreement",
-        'Amendment: 42 months',
+        "Screening / run-in 28 days before first dose; run-in not found in the documents",
     ):
         assert said in text, said
     # No page reference is printed inside a value, and no confidence figure.

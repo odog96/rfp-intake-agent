@@ -331,6 +331,12 @@ class Row:
     provisional: str | None = None
     # The row's `heading` names its part, so its scope is not printed again.
     scope_in_heading: bool = False
+    # A `periods` line saying a stretch is not there, from the Schedule of
+    # Events (`PeriodsDisplay.absent`), not from a passage.
+    absent: bool = False
+    # The pages a `periods` line cites, kept so that two lines printed as one
+    # (`PeriodsDisplay.join`) cite them as one reference ("Amendment p.13, 26").
+    cited: list[Provenance] = field(default_factory=list)
     # A row the tool counted from a Schedule of Events: its grey note,
     # `report_wording.counted_note`, says so, so the Flagged for review reason
     # saying the same is not repeated under it.
@@ -349,6 +355,8 @@ class BlockText:
     text: str
     indent: int = 0
     keep: bool = False
+    # A part's title inside its variable's cell (an arm's name), in bold.
+    bold: bool = False
 
 
 @dataclass
@@ -719,6 +727,11 @@ class _Docs:
         # one answer where they agree (gate/__init__.py:entry_listings), set by
         # build_report_model, so a review reason replays GATE's own inputs.
         self.listing: dict[str, set[str]] = {}
+        # The counted Schedules of Events, the evidence a `periods` display's
+        # `absent` reads (3 December 2026).
+        self.schedules: list[ScheduleRead] = [
+            sc for sc in state.schedules if sc.counted and sc.columns
+        ]
         kinds: dict[str, str] = {}
         for d in state.documents:
             kinds[d.id] = d.kind or "other"
@@ -1837,13 +1850,18 @@ def _add_follow_lines(
     n: int,
 ) -> None:
     """A row following another variable's disagreement: its status, and where
-    only some documents in that disagreement give it a value, the field's
-    `follow_wording` sentences instead of its value lines.
+    the field has `follow_wording`, one line per document in that disagreement,
+    as the disagreement's own row prints its sides (Angus Gray, 3 December
+    2026: "Could this be presented on clearer separate lines as per each RFP
+    document like in the row above?").
 
-    Fix 2 of the 2026-10-12 brief; the field's example is beside its
-    follow_wording in config/fields.yaml. The second sentence, what the other
-    documents' side means for this row, is printed only when every record those
-    documents have in the leading disagreement gives a `when_others_say` value.
+    A document giving this row a value is a side with that value, its quote
+    and its pages. One that gives none is `none_side` where every record it
+    has in the leading disagreement gives a `when_others_say` value, quoting
+    that record with its pages ("None planned, so no timing" — "No interim
+    analyses are planned for this study."), and `silent_side` otherwise,
+    with no quote or page: nothing it says is cited for what it does not say
+    (rule 2). Fix 2 of the 2026-10-12 brief printed two sentences instead.
     """
     row.depends_on = ReportWording.fill(wording.depends_on, n)
     if fd.follow_wording is None:
@@ -1852,34 +1870,62 @@ def _add_follow_lines(
     if leader is None:
         return
     leading = list(dict.fromkeys(r.provenance.doc_id for r in leader.records))
-    stating = [
-        p for line in row.values if line.text != "—"
-        for rf in line.entries for p in _stating(rf, fd)
-    ]
-    giving = list(dict.fromkeys(p.doc_id for p in stating))
-    others = [d for d in leading if d not in giving]
-    if not giving or not others:
+    stating_by_doc: dict[str, list[tuple[ResolvedField, Provenance]]] = {}
+    for line in row.values:
+        if line.text == "—":
+            continue
+        for rf in line.entries:
+            for p in _stating(rf, fd):
+                stating_by_doc.setdefault(p.doc_id, []).append((rf, p))
+    if not stating_by_doc:
         return
-    # The pages are printed in the Where cell, not in the sentence (Angus Gray,
-    # 29 October 2026), so the wording's `{pages}` is left empty.
-    row.follow_pages = docs.pages(stating)
-    row.follow_lines = [
-        _without_pages(ReportWording.fill(
-            fd.follow_wording.only_some, n,
-            docs=_join_words([_doc_word(docs.code(d)) for d in giving]),
-            value="; ".join(line.text for line in row.values if line.text != "—"),
-            pages="",
-        )),
-    ]
+    value = "; ".join(line.text for line in row.values if line.text != "—")
     none_values = set(fd.follow_wording.when_others_say)
-    if all(
-        str(r.value).strip() in none_values
-        for r in leader.records if r.provenance.doc_id in others
-    ):
-        row.follow_lines.append(ReportWording.fill(
-            fd.follow_wording.if_others_right, n,
-            others=_join_words([_doc_word(docs.code(d)) for d in others]),
-        ))
+    sides: list[Side] = []
+    for doc in [*leading, *(d for d in stating_by_doc if d not in leading)]:
+        if doc in stating_by_doc:
+            said = stating_by_doc[doc]
+            # This document's own words: a statement of its own where the row
+            # holds them, else the row's quote where every page it rests on is
+            # this document's, so a side never quotes another document.
+            text_of = next((
+                r.quote for rf, _ in said for r in rf.statements
+                if r.provenance.doc_id == doc and r.quote
+            ), None) or next((
+                rf.quote for rf, _ in said
+                if rf.quote and all(p.doc_id == doc for p in rf.sources)
+            ), None)
+            quote, cut = _side_quote(text_of) if text_of else (None, False)
+            # Only the values this document's own pages state (rule 2): a line
+            # never shows another document's timing beside this one's page.
+            mine = {id(rf) for rf, _ in said}
+            own_value = "; ".join(dict.fromkeys(
+                line.text for line in row.values
+                if line.text != "—" and any(id(rf) in mine for rf in line.entries)
+            )) or value
+            sides.append(Side(
+                sources=docs.pages([p for _, p in said]), text=own_value, quote=quote,
+                quote_cut=cut, doc=docs.code(doc),
+            ))
+            continue
+        own = [r for r in leader.records if r.provenance.doc_id == doc]
+        if own and all(str(r.value).strip() in none_values for r in own):
+            best = max(own, key=lambda r: r.confidence)
+            quote, cut = _side_quote(best.quote) if best.quote else (None, False)
+            sides.append(Side(
+                sources=docs.pages([r.provenance for r in own]),
+                text=fd.follow_wording.none_side, quote=quote, quote_cut=cut,
+                doc=docs.code(doc),
+                passage=(best.provenance.doc_id, best.provenance.page, best.quote),
+            ))
+        else:
+            sides.append(Side(
+                sources="", text=fd.follow_wording.silent_side, quote=None, doc=docs.code(doc),
+            ))
+    row.sides = sides
+    row.decision_no = n
+    for line in row.values:
+        line.on_sides = True
 
 
 def _scope_parts(fd: FieldDef, display: ScopesDisplay, rows: list[Row]) -> Row:
@@ -2103,11 +2149,19 @@ def _entries_row(
     differing = [e.differing(may_differ) for e in merged]
     # The titles a `breakdown` display naming these parts prints too.
     titles = [title for _, title in _titled_parts(fd, display, entries, wording)]
-    # Each part is a row of its own under the variable's (Angus Gray, 29 October
-    # 2026): its title in bold, its lines as the value, its own status and the
-    # pages its passages are on; a key the documents give different values for
-    # is a row per value under it, with that value's pages.
+    # Each part is printed inside the variable's own Value cell (Angus Gray, 3
+    # December 2026: "It would be great if this breakdown of arm information
+    # could be combined into the 'cohorts/arms/dose levels/parts' section above
+    # ... I would not consider these as separate variables"): its title in bold,
+    # its lines under it. Until then each part was a row of its own with its own
+    # status and pages (29 October 2026). Its pages are the variable's, and its
+    # passages are in Appendix A. A key the documents give different values for
+    # is still a row per value under the variable, named by the part, with that
+    # value's pages; a note RECONCILE wrote on a part is under the variable's
+    # pages.
     below: list[Row] = []
+    in_cell: list[BlockText] = []
+    part_notes: list[str] = []
     for rf, entry, unsettled, title in zip(parts, merged, differing, titles, strict=True):
         words = _entry_words(entry, display.kind_key, wording, set(unsettled))
         part_lines: list[BlockText] = []
@@ -2123,22 +2177,17 @@ def _entries_row(
                     part_lines.append(BlockText(fill(
                         display.label_line, doc=docs.code(doc), value=str(value).strip(),
                     ), keep=True))
-        part = _line_row(
-            fd, title, "", rf.status, docs.pages([r.provenance for r in rf.statements]), [rf],
-            None, docs.name_ids, docs.listing.get(fd.id, set()),
-        )
-        part.block_lines = part_lines
-        part.passages = [
-            (r.provenance.doc_id, r.provenance.page, r.quote) for r in rf.statements if r.quote
-        ]
-        # A note RECONCILE wrote on a part that is not for review (the reasons
-        # of one that is include it) is printed under its pages.
+        in_cell.append(BlockText(title, bold=True, keep=True))
+        in_cell += [replace(line, indent=line.indent + 1) for line in part_lines]
         if rf.review_note and rf.status != "needs_review":
-            part.where_notes.append(docs.name_ids(rf.review_note))
-        part.below = _differ_rows(
+            part_notes.append(docs.name_ids(rf.review_note))
+        # The part's name heads its first side only: the rows under it are read
+        # as the same part's (Angus Gray, 3 December 2026, comment 1).
+        for n, differ in enumerate(_differ_rows(
             fd, entry, unsettled, rf.statements, display.key_words, docs, wording,
-        )
-        below.append(part)
+        )):
+            differ.heading = differ.heading or (title if n == 0 else "")
+            below.append(differ)
 
     # How many parts, of which kind.
     # One kind only when every part states it and all agree.
@@ -2194,7 +2243,16 @@ def _entries_row(
         + [p for h in display.headline_fields for r in rows_by_field.get(h.field, [])
            for v in r.values for e in v.entries for p in _stating(e, field_by_id[h.field])]
     )
-    row = _display_row(fd, members, ", ".join(head), sources, lines, notes)
+    row = _display_row(
+        fd, members, ", ".join(head), sources, in_cell + lines,
+        notes + list(dict.fromkeys(part_notes)),
+    )
+    # Each part's reason for review, as GATE flagged it, now that the parts are
+    # in the row's own cell rather than rows with reasons of their own.
+    part_reasons = _review_reasons(
+        fd, parts, None, None, docs.name_ids, docs.listing.get(fd.id, set()),
+    )
+    row.reasons = list(dict.fromkeys([*row.reasons, *part_reasons]))
     row.below = below
     return row
 
@@ -2494,6 +2552,7 @@ def _periods_row(
         )
         lines: list[tuple[int, Row]] = []
         stated: set[str] = set()
+        by_value: dict[str, Row] = {}
         for group in period_groups([r for _, r in said], display):
             entry = merge_entry(fd, group)
             # A key read two ways, but the keys that only name a day, a visit or
@@ -2560,6 +2619,9 @@ def _periods_row(
             text = _capital(text, wording)
             note = display.notes.get(str(value))
             text = f"{text} {note}" if note else text
+            text = _period_answer(display, str(value), entry.value(display.answer_key)
+                                  if display.answer_key else None, text, wording)
+            text = _period_lead(display, str(value), text)
             rfs = list({id(rf): rf for rf, r in said if any(r is g for g in group)}.values())
             status = min((rf.status for rf in rfs), key=lambda st: _STATUS_RANK.get(st, 0))
             stating = _period_stating(entry, group, printed, shown)
@@ -2570,8 +2632,11 @@ def _periods_row(
             line.passages = [
                 (r.provenance.doc_id, r.provenance.page, r.quote) for r in stating if r.quote
             ]
+            line.cited = [r.provenance for r in stating]
             line.below = _differ_rows(fd, entry, unsettled, group, {}, docs, wording)
             lines.append((place(value), line))
+            if part is None:
+                by_value[str(value)] = line
             if _reworded(entry, set(display.one_per)):
                 reworded.append(line)
         if part is None:
@@ -2581,9 +2646,14 @@ def _periods_row(
                     # with no pages said nothing about where the tool looked
                     # (report-usability-reviewer, on run r-20261123-oct29-run6's
                     # "Run-in").
-                    missing = _line_row(fd, label, wording.not_found, "not_found", "", [], None)
-                    missing.where_notes.append(wording.period_not_found)
+                    missing = _absent_row(fd, display, value, label, docs) or _line_row(
+                        fd, label, wording.not_found, "not_found", "", [], None,
+                    )
+                    if not missing.where_notes:
+                        missing.where_notes.append(wording.period_not_found)
                     lines.append((place(value), missing))
+                    by_value[value] = missing
+            lines = _join_periods(display, lines, by_value, wording.period_not_found, docs)
         lines.sort(key=lambda t: t[0])
         below += [row for _, row in lines]
     for see in display.see_also:
@@ -2626,6 +2696,122 @@ def _periods_row(
         for b in given
     ) or None
     return row
+
+
+def _period_answer(
+    display: PeriodsDisplay, value: str, answer: Any, text: str, wording: ReportWording,
+) -> str:
+    """A `when_stated` line in its `answers` wording for the entry's answer
+    ("No — a separate open-label extension study … (budgeted separately)";
+    Angus Gray, 3 December 2026). Any other line, or one whose entry gives no
+    answer, as it is."""
+    if value not in display.when_stated or answer in (None, ""):
+        return text
+    template = display.answers.get(str(answer).lower())
+    if template is None:
+        return text
+    line = text if not text[:1].isupper() or text[:2].isupper() else text[:1].lower() + text[1:]
+    return _capital(template.replace("{line}", line), wording)
+
+
+def _period_lead(display: PeriodsDisplay, value: str, text: str) -> str:
+    """The line with its `leads` words before it, where it says one of them."""
+    lead = display.leads.get(value)
+    if lead is None or not any(_says_word(text, w) for w in lead.says):
+        return text
+    first = text if text[:2].isupper() else text[:1].lower() + text[1:]
+    return f"{lead.lead} {first}"
+
+
+def _says_word(text: str, word: str) -> bool:
+    """Whether `text` says `word` as a whole word, ignoring case."""
+    pattern = rf"(?<![A-Za-z]){re.escape(word)}(?![A-Za-z])"
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def _absent_row(
+    fd: FieldDef, display: PeriodsDisplay, value: str, label: str, docs: _Docs,
+) -> Row | None:
+    """The line of a stretch no document states that the counted Schedule of
+    Events shows is not there (`display.absent`): its `says`, confirmed, citing
+    the schedule's pages, with its note under them. None when the display has
+    no `absent` for the value, no schedule was counted, or a column heading of
+    one names the stretch, so the line keeps saying it was not found (rule 3)."""
+    absent = display.absent.get(value)
+    if absent is None or not docs.schedules:
+        return None
+    for sc in docs.schedules:
+        for col in sc.columns:
+            if scope_has_phrase(f"{col.period} {col.timing}", absent.words):
+                return None
+    cited = [p for sc in docs.schedules for p in _schedule_pages(sc)]
+    row = _line_row(fd, label, absent.says, "confirmed", docs.pages(cited), [], None)
+    row.where_notes.append(absent.note)
+    row.absent = True
+    row.cited = cited
+    return row
+
+
+def _join_periods(
+    display: PeriodsDisplay, lines: list[tuple[int, Row]], by_value: dict[str, Row],
+    not_found_note: str, docs: _Docs,
+) -> list[tuple[int, Row]]:
+    """Each line `display.join` names printed as part of the line it joins
+    (Angus Gray, 3 December 2026: screening and run-in in one cell): its words
+    after the other's, in `display.joined` ("28 days (…); run-in 14 days (…)"),
+    or the absent line's own words ("; no run-in"); the worse of the two
+    statuses; both lines' pages and notes; and the joined line taken out.
+
+    Where neither line is found, the cell says so once. Where only the joined
+    line is not found, its own words say so ("run-in not found in the
+    documents"), so the note that "no passage describes this stage", which
+    would read as being about the whole cell, is not carried over."""
+    for value, into in display.join.items():
+        own, host = by_value.get(value), by_value.get(into)
+        if own is None or host is None:
+            continue
+        own_text = own.values[0].text
+        host_text = host.values[0].text
+        own_notes = own.where_notes
+        if own.status == "not_found" and not own.absent:
+            own_notes = [n for n in own_notes if n != not_found_note]
+        if host.status == "not_found" and own.absent:
+            # "No passage describes this stage" would read as being about the
+            # run-in too, which the schedule shows is not there.
+            host.where_notes = [n for n in host.where_notes if n != not_found_note]
+            # The host's own name: the heading's words before " / " ("Screening").
+            name = display.always[into].split(" / ")[0]
+            host_text = f"{name} {host_text[:1].lower()}{host_text[1:]}"
+        if own.status == "not_found" and host.status == "not_found" and not own.absent:
+            text = host_text
+        elif own.absent:
+            text = f"{host_text}; {own_text}"
+        else:
+            heading = display.always[value]
+            words = own_text if own.status != "not_found" else own_text[:1].lower() + own_text[1:]
+            text = display.joined.replace("{line}", host_text).replace(
+                "{heading}", heading[:1].lower() + heading[1:] if not heading[:2].isupper()
+                else heading,
+            ).replace("{text}", words[:1].lower() + words[1:] if not words[:2].isupper() else words)
+        # A found screening beside a run-in not found is to be reviewed, not
+        # "not found": the cell states a value (rules 3 and 2).
+        statuses = [st if st != "not_found" or own.status == host.status else "needs_review"
+                    for st in (host.status, own.status)]
+        status = min(statuses, key=lambda st: _STATUS_RANK.get(st, 0))
+        line = host.values[0]
+        pages = docs.pages([*host.cited, *own.cited])
+        host.values = [ValueLine(
+            items=[text], status=status, confidence=line.confidence, sources=pages,
+            entries=[*line.entries, *own.values[0].entries],
+        )]
+        host.status = status
+        host.cited = [*host.cited, *own.cited]
+        host.where_notes = list(dict.fromkeys([*host.where_notes, *own_notes]))
+        host.reasons = list(dict.fromkeys([*host.reasons, *own.reasons]))
+        host.below = [*host.below, *own.below]
+        host.passages = [*(host.passages or []), *(own.passages or [])] or None
+        lines = [(n, r) for n, r in lines if r is not own]
+    return lines
 
 
 def _period_stating(
@@ -2814,7 +3000,11 @@ def _visit_schedule(state: RunState, registry: Registry, docs: _Docs) -> VisitSc
     missing = None
     if not tables:
         missing = unreadable.pop(0) if unreadable else w.none_found
-    totals = _total_lines(state, registry)
+    # Each stage's total only (Angus Gray, 3 December 2026: "Doesn't need to
+    # show the maths here. Could the maths be maintained in the appendix, with
+    # just the totals counted being tracked here?"). The parts DERIVE added are
+    # in the stage total's Appendix A entry, from its `notes`.
+    totals = _total_lines(state, registry, short=True)
     if totals and unstaged:
         totals.append(fill(w.no_stage, periods="; ".join(unstaged)))
     return VisitSchedule(

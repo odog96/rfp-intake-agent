@@ -2,8 +2,11 @@
 field only in documents of the kinds it lists.
 
 Added 2026-11-23 for the time window the RFP asks the budget to cover (Angus
-Gray, 29 October 2026). The field is found here by its key, not by its id, so
-these tests follow config/fields.yaml (rule 4). The field is left out of the
+Gray, 29 October 2026). That field was removed on 3 December 2026 (Angus's
+comment 13, docs/PLAN_2026-12-03.md), and no field in config/fields.yaml uses
+the key today, so these tests give it to one text field of the real registry,
+in a copy written to a temporary folder; the field is chosen by its shape, not
+its id (rule 4). The field is left out of the
 extraction prompt's field list and of the response schema for any other kind
 of document, and a record the model still returns for it is rejected and kept
 in the run's errors. The model is a scripted stand-in, as in
@@ -30,7 +33,6 @@ from rfp_intake.domain.registry import (
     FieldDef,
     Registry,
     RegistryValidationError,
-    get_registry,
     load_registry,
 )
 from rfp_intake.domain.schemas import Document, ExtractionTask
@@ -39,11 +41,29 @@ from rfp_intake.extract.prompt import build_extract_prompt
 _QUOTE = "The budget should cover 40 months from first patient in."
 
 
+def _with_only_from(fields_yaml_path: Path) -> dict[str, Any]:
+    """The real field schema, with `only_from: [rfp, other]` on the first
+    extracted text field whose group has other extracted fields."""
+    data = yaml.safe_load(fields_yaml_path.read_text())
+    extracted = [f for f in data["fields"] if not f.get("derived")]
+    field = next(
+        f for f in extracted
+        if f["type"] == "text"
+        and sum(1 for g in extracted if g["group"] == f["group"]) > 1
+    )
+    field["only_from"] = ["rfp", "other"]
+    return data
+
+
+def _write(data: dict[str, Any], tmp_path: Path) -> Path:
+    p = tmp_path / "fields.yaml"
+    p.write_text(yaml.dump(data, allow_unicode=True))
+    return p
+
+
 @pytest.fixture()
-def registry(monkeypatch: pytest.MonkeyPatch, fields_yaml_path: Path) -> Registry:
-    monkeypatch.setenv("RFP_INTAKE_FIELDS_YAML_PATH", str(fields_yaml_path))
-    get_registry.cache_clear()
-    return get_registry()
+def registry(fields_yaml_path: Path, tmp_path: Path) -> Registry:
+    return load_registry(_write(_with_only_from(fields_yaml_path), tmp_path))
 
 
 def _rfp_only(registry: Registry) -> FieldDef:
@@ -76,12 +96,10 @@ class TestTheRegistry:
         assert all(f.only_from == [] for f in registry.fields if f is not field)
 
     def _load(self, fields_yaml_path: Path, tmp_path: Path, **keys: Any) -> Registry:
-        data = yaml.safe_load(fields_yaml_path.read_text())
+        data = _with_only_from(fields_yaml_path)
         rfp_only = next(f for f in data["fields"] if f.get("only_from") == ["rfp", "other"])
         rfp_only.update(keys)
-        p = tmp_path / "fields.yaml"
-        p.write_text(yaml.dump(data, allow_unicode=True))
-        return load_registry(p)
+        return load_registry(_write(data, tmp_path))
 
     def test_a_derived_field_cannot_have_it(self, fields_yaml_path: Path, tmp_path: Path) -> None:
         with pytest.raises(RegistryValidationError, match="has only_from but is derived"):
@@ -204,14 +222,12 @@ class TestExtractGroup:
         """Every field of the group read only from the RFP, and a protocol."""
         import rfp_intake.extract as extract
 
-        data = yaml.safe_load(fields_yaml_path.read_text())
+        data = _with_only_from(fields_yaml_path)
         group = next(f for f in data["fields"] if f.get("only_from") == ["rfp", "other"])["group"]
         for f in data["fields"]:
             if f["group"] == group and not f.get("derived"):
                 f["only_from"] = ["rfp"]
-        p = tmp_path / "fields.yaml"
-        p.write_text(yaml.dump(data, allow_unicode=True))
-        registry = load_registry(p)
+        registry = load_registry(_write(data, tmp_path))
 
         model = _ScriptedModel([])
         monkeypatch.setattr(extract, "get_llm", lambda role: None)

@@ -20,8 +20,13 @@ rules:
       rfp: "commercial and operational scope — site counts, enrolment targets, CRF pages, monitoring the sponsor is asking the CRO to perform"
       any: "may legitimately be stated in either; no automatic winner"
 
+  # Not applied since 3 December 2026 (src/rfp_intake/reconcile/precedence.py): the highest
+  # extraction confidence is the model's own rating, which nothing checks, so it never picks
+  # the provisional value a report shows (docs/PLAN_2026-12-03.md, change 2). Kept here so a
+  # run made before then can still be read.
   - id: specificity
     order: 3
+    applied: false
     description: >
       An explicit stated value beats a value implied by prose. A value with a scope beats an
       unscoped value when the question is scoped. In code, the highest extraction confidence

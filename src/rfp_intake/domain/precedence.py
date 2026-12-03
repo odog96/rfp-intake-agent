@@ -24,6 +24,9 @@ class PrecedenceRule(BaseModel):
     description: str
     applies_to: str | None = None
     mapping: dict[str, str] | None = None
+    # False for a rule kept only so older runs can be read: `specificity`, since
+    # 3 December 2026 (reconcile/precedence.py).
+    applied: bool = True
 
 
 class PrecedencePolicy(BaseModel):

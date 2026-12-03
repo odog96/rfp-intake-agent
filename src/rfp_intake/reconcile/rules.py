@@ -19,6 +19,9 @@ A derived First-in-human could therefore never read "Confirmed", which is what
 the review asked for. These rules resolve a field the ordinary way instead, so
 GATE gates it the ordinary way.
 
+A rule marked `only_when_unanswered` (3 December 2026) answers only where the
+documents give the field no answer of their own and do not disagree about it.
+
 Known limitation, deliberate: the rule reads the trigger field from RECONCILE's
 own output, so it cannot fire when the documents disagree about the trigger —
 a contradiction carries no resolved value until ADJUDICATE has judged it — nor
@@ -58,6 +61,8 @@ def apply_resolution_rules(
             source = _trigger(resolved, rule)
             if source is None:
                 continue
+            if rule.only_when_unanswered and _answered(field_def, resolved, contradictions):
+                continue
             resolved = [rf for rf in resolved if rf.field_id != field_def.id]
             resolved.append(_answer(field_def, rule, source))
             contradictions = [c for c in contradictions if c.field_id != field_def.id]
@@ -87,6 +92,16 @@ def _trigger(resolved: list[ResolvedField], rule: ResolutionRule) -> ResolvedFie
     return answered[0]
 
 
+def _answered(
+    field_def: FieldDef, resolved: list[ResolvedField], contradictions: list[Contradiction]
+) -> bool:
+    """Whether the documents give the field an answer of their own, or disagree
+    about it, so a rule marked `only_when_unanswered` must leave it alone."""
+    return any(c.field_id == field_def.id for c in contradictions) or any(
+        rf.field_id == field_def.id and rf.status not in _NO_ANSWER for rf in resolved
+    )
+
+
 def _token(value: object) -> str:
     return str(value).lower() if isinstance(value, bool) else str(value)
 
@@ -114,4 +129,5 @@ def _answer(
         quote=source.quote,
         scope=None,
         notes=rule.because,
+        review_note=rule.review_note,
     )

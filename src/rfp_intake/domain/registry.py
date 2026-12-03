@@ -110,6 +110,17 @@ class ResolutionRule(BaseModel):
     status: Literal["not_applicable"] | None = None
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     because: str | None = None
+    # The rule answers only where the documents give the field no answer of
+    # their own and do not disagree about it: what a document states wins over
+    # what follows from another row. Added 3 December 2026 for the unblinded
+    # staff row (Angus Gray: "If the RFPs don't clearly state if unblinded staff
+    # are needed, then the tool should confirm whether or not it is likely
+    # required based on information available").
+    only_when_unanswered: bool = False
+    # Why a person still checks the answer, printed as the row's reason for
+    # review; GATE keeps a row carrying one in review (decision B of
+    # docs/PLAN_2026-12-03.md: an answer worked out from another row is checked).
+    review_note: str | None = None
 
     @model_validator(mode="after")
     def _value_or_status(self) -> ResolutionRule:
@@ -129,7 +140,7 @@ class ResolutionRule(BaseModel):
     def _coerce_value(cls, v: Any) -> Any:
         return _as_value_token(v) if v is not None else None
 
-    @field_validator("because", mode="before")
+    @field_validator("because", "review_note", mode="before")
     @classmethod
     def _one_line(cls, v: Any) -> Any:
         # YAML's folded block scalar leaves a trailing newline, and this text is
@@ -185,40 +196,27 @@ def _words(text: str) -> list[str]:
 
 
 class FollowWording(BaseModel):
-    """What a `follows_conflict_of` row says when only some of the documents in
-    the leading disagreement give it a value.
+    """What a `follows_conflict_of` row says for each document in the leading
+    disagreement, as that disagreement's own row does: one line per document.
 
-    Added 2026-10-12, fix 2 of that day's brief. What a missing value means is
-    the study's own knowledge, so the sentences live in config/fields.yaml, with
-    the field's example beside them.
-
-    `{docs}` is replaced by the documents that give this row's value,
-    `{value}` by the value and `{pages}` by its pages; `{others}` by the
-    documents in the leading disagreement that give none.
-
-    `if_others_right` says what those other documents' side means for this
-    row, so it is printed only when every one of their records in the leading
-    disagreement gives one of the `when_others_say` values. Otherwise the
-    sentence would assert something no document said (pipeline-rules-reviewer,
-    2026-10-12).
+    Added 2026-10-12 as two sentences ("Only the RFP gives a timing… If the
+    amendment is right, there is no interim analysis to time."). Since 3
+    December 2026 (Angus Gray: "Could this be presented on clearer separate
+    lines as per each RFP document like in the row above?") each document is
+    a line of its own: a document giving this row a value gives it with its
+    quote; one whose records in the leading disagreement all give one of the
+    `when_others_say` values reads `none_side`, quoting that record; any other
+    reads `silent_side`. What a missing value means is the study's own
+    knowledge, so the words live in config/fields.yaml.
     """
 
-    only_some: str = Field(min_length=1)
-    if_others_right: str = Field(min_length=1)
+    none_side: str = Field(min_length=1)
+    silent_side: str = Field(min_length=1)
     when_others_say: list[str] = Field(min_length=1)
 
-    @field_validator("only_some")
+    @field_validator("none_side", "silent_side")
     @classmethod
-    def _says_the_value(cls, v: str) -> str:
-        if "{value}" not in v:
-            raise ValueError("must contain {value}")
-        return " ".join(v.split())
-
-    @field_validator("if_others_right")
-    @classmethod
-    def _names_the_others(cls, v: str) -> str:
-        if "{others}" not in v:
-            raise ValueError("must contain {others}")
+    def _one_line(cls, v: str) -> str:
         return " ".join(v.split())
 
     @field_validator("when_others_say", mode="before")
@@ -345,6 +343,26 @@ class SeeAlso(BaseModel):
         return v
 
 
+class PeriodLead(BaseModel):
+    """Words a `periods` line starts with when it says one of `says`."""
+
+    says: list[str] = Field(min_length=1)
+    lead: str = Field(min_length=1)
+
+
+class PeriodAbsent(BaseModel):
+    """How a `periods` line no document states reads where the counted Schedule
+    of Events shows the stretch is not there: no column heading of the schedule
+    says one of `words` (whole words in order, ignoring case and punctuation,
+    as `scope_has_phrase` matches). `says` is the line's value, confirmed, with
+    the schedule's pages; `note` is printed under them. Without a counted
+    schedule the line still reads "Not found in the documents"."""
+
+    words: list[str] = Field(min_length=1)
+    says: str = Field(min_length=1)
+    note: str = Field(min_length=1)
+
+
 class PeriodsDisplay(BaseModel):
     """An `object[]` variable printed as one row, a line per stretch of the
     study, in the order of `order_key`'s values. Added 2026-10-12, fixes 3 and
@@ -401,6 +419,29 @@ class PeriodsDisplay(BaseModel):
     # budget), so there two names are two answers (plan-conformance-reviewer,
     # second reading, 23 November 2026). See `names_of`.
     names: list[str] = Field(default_factory=list)
+    # Angus Gray, 3 December 2026, on the open-label extension: "If there is no
+    # OLE as part of this opportunity/RFP, then this should say 'No', then it
+    # can state that OLE will be budgeted separately". A line of a `when_stated`
+    # value whose entry gives `answer_key` is printed in the `answers` wording
+    # for that key's value, `{line}` standing for the line as it would read.
+    answer_key: str | None = None
+    answers: dict[str, str] = Field(default_factory=dict)
+    # Words put before a line that says one of `says` (whole words, ignoring
+    # case): "Varies with when the patient enrols:" before an overall
+    # participation that depends on when the patient joins (3 December 2026).
+    leads: dict[str, PeriodLead] = Field(default_factory=dict)
+    # Lines printed as part of another value's line, `{value: into}`
+    # (Angus Gray, 3 December 2026: "Screening/run-in period variables could
+    # be combined, with all outputs in the same as the cell above"). The
+    # joined line follows the other's words after `joined`'s wording, and the
+    # two lines' statuses and pages are one line's.
+    join: dict[str, str] = Field(default_factory=dict)
+    joined: str = "{line}; {heading} {text}"
+    # What a value no document states says instead of "Not found", where a
+    # counted Schedule of Events is evidence that the stretch is not there
+    # (Angus Gray, 3 December 2026: "not all studies have a run-in period, so
+    # if not found, then it can be more confident that there is no run-in").
+    absent: dict[str, PeriodAbsent] = Field(default_factory=dict)
 
     @field_validator("always", "when_stated")
     @classmethod
@@ -415,6 +456,18 @@ class PeriodsDisplay(BaseModel):
         both = sorted(set(self.always) & set(self.when_stated))
         if both:
             raise ValueError(f"listed in both always and when_stated: {', '.join(both)}")
+        for value, into in self.join.items():
+            if value not in self.always or into not in self.always:
+                raise ValueError(f"join {value} into {into}: both must be listed in always")
+            if into in self.join:
+                raise ValueError(f"join {value} into {into}, which is itself joined")
+        if self.answers and self.answer_key is None:
+            raise ValueError("answers need an answer_key")
+        if any("{line}" not in w for w in self.answers.values()):
+            raise ValueError("every answers wording must contain {line}")
+        for name in ("{line}", "{heading}", "{text}"):
+            if name not in self.joined:
+                raise ValueError(f"joined must contain {name}")
         return self
 
     def named(self, value: str) -> str | None:
@@ -572,6 +625,11 @@ class FieldDef(BaseModel):
     may_word_differently: list[str] = Field(default_factory=list)
     # Answers that follow from another field's answer. See ResolutionRule.
     resolution_rules: list[ResolutionRule] = Field(default_factory=list)
+    # Values only a resolution rule gives, never offered to the extraction
+    # model: they are worked out from another row, not read off a page
+    # ("Very likely", from a placebo that does not match). Printed through
+    # `value_words` like any value.
+    rule_values: list[str] = Field(default_factory=list)
     # Another field whose disagreement is this field's disagreement too, named
     # where a reviewer can see it rather than worked out by code that could not
     # know. A list field is the case that needs it: RECONCILE folds a list's
@@ -1142,9 +1200,18 @@ def _validate_registry(groups: list[GroupDef], fields: list[FieldDef]) -> None:
         if len(f.only_from) != len(set(f.only_from)):
             errors.append(f"Field {f.id} names a document kind twice in only_from")
 
-    # A value's word names a value the field allows.
+    # A value's word names a value the field allows. Values only a rule gives
+    # need an enum to belong to, and are never also values the model is offered.
     for f in fields:
-        unknown = [v for v in f.value_words if not f.values or v not in f.values]
+        if f.rule_values and not f.values:
+            errors.append(f"Field {f.id} has rule_values but no values")
+        both = [v for v in f.rule_values if f.values and v in f.values]
+        if both:
+            errors.append(f"Field {f.id} lists as both values and rule_values: {', '.join(both)}")
+        unknown = [
+            v for v in f.value_words
+            if not f.values or (v not in f.values and v not in f.rule_values)
+        ]
         if unknown:
             errors.append(
                 f"Field {f.id} has value_words for values it does not allow: {', '.join(unknown)}"
@@ -1419,7 +1486,10 @@ def _validate_registry(groups: list[GroupDef], fields: list[FieldDef]) -> None:
                     )
             if rule.when_field == f.id:
                 errors.append(f"Field {f.id} has a resolution rule on itself")
-            if f.values and rule.value is not None and rule.value not in f.values:
+            if (
+                f.values and rule.value is not None
+                and rule.value not in f.values and rule.value not in f.rule_values
+            ):
                 errors.append(
                     f"Field {f.id} has a resolution rule setting a value it does not "
                     f"allow: {rule.value}"

@@ -73,15 +73,20 @@ class TestApplyPrecedence:
         a = _record(40, "doc-a", doc_kind="protocol", confidence=0.95)
         b = _record(52, "doc-b", doc_kind="rfp", confidence=0.80)
         result = apply_precedence(_field_def("any"), [a, b])
-        assert result.rule_applied == "specificity"
-        assert result.winning_doc_id == "doc-a"
+        assert result.rule_applied == "no_silent_resolution"
+        assert result.winner is None
 
-    def test_specificity_decides_on_unique_highest_confidence(self) -> None:
+    def test_the_models_own_confidence_never_picks_a_value(self) -> None:
+        """Angus Gray, 3 December 2026 (comment 2): a provisional value is shown
+        only when a fixed rule picks it. The `specificity` rule, which picked the
+        record the extraction model was most confident in, is not applied
+        (config/precedence.yaml, `applied: false`)."""
         a = _record(40, "doc-a", doc_kind="protocol", confidence=0.95)
         b = _record(52, "doc-b", doc_kind="protocol", confidence=0.80)
         result = apply_precedence(_field_def("protocol"), [a, b])
-        assert result.rule_applied == "specificity"
-        assert result.winning_doc_id == "doc-a"
+        assert result.rule_applied == "no_silent_resolution"
+        assert result.winner is None
+        assert result.value is None
 
     def test_no_silent_resolution_when_nothing_decisive(self) -> None:
         a = _record(40, "doc-a", doc_kind="protocol", confidence=0.9)
@@ -99,8 +104,10 @@ class TestApplyPrecedence:
         p24 = _record("42 months", "amend", doc_kind="amendment", confidence=0.97)
         rfp = _record("40 months", "rfp", doc_kind="rfp", confidence=0.95)
         result = apply_precedence(_field_def("any"), [rfp, p15, p24])
-        assert result.rule_applied == "specificity"
-        assert result.winner is p15
+        # Since 3 December 2026 confidence picks nothing, so nothing is chosen
+        # between the amendment's 42 months and the RFP's 40 (comment 2).
+        assert result.rule_applied == "no_silent_resolution"
+        assert result.winner is None
 
     def test_a_tie_between_documents_is_still_not_decisive(self) -> None:
         a = _record(40, "doc-a", doc_kind="amendment", confidence=0.97)
@@ -113,10 +120,9 @@ class TestApplyPrecedence:
     def test_returns_the_winning_record_itself(self) -> None:
         # CLAUDE.md open item 7: a caller given only the document has to guess
         # which of that document's records won.
-        first = _record(40, "doc-a", doc_kind="rfp", confidence=0.80)
-        best = _record(52, "doc-a", doc_kind="rfp", confidence=0.95)
         other = _record(40, "doc-b", doc_kind="protocol", confidence=0.85)
-        result = apply_precedence(_field_def("rfp"), [first, best, other])
-        assert result.rule_applied == "specificity"
+        best = _record(52, "doc-a", doc_kind="rfp", confidence=0.95)
+        result = apply_precedence(_field_def("rfp"), [other, best])
+        assert result.rule_applied == "domain_authority"
         assert result.winner is best
         assert (result.value, result.winning_doc_id, result.confidence) == (52, "doc-a", 0.95)

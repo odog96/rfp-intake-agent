@@ -7,8 +7,16 @@ is a code decision, not a model one, so an analyst can trace a resolved
 value to a named rule instead of a black box. Called from adjudicate/.
 
 Rules run in the order declared in precedence.yaml: recency, then
-domain_authority, then specificity. If none is decisive, no_silent_resolution
-applies — return no winner rather than guess (precedence.yaml rule 4).
+domain_authority. If neither is decisive, no_silent_resolution applies —
+return no winner rather than guess (precedence.yaml rule 4).
+
+`specificity` no longer picks a winner, since 3 December 2026. It took the
+record the extraction model rated as stating its value most clearly, a rating
+nothing checks; Angus Gray asked how the tool decides "which document has
+clearer information" for the provisional value of run 6's Disagreement 1, and
+recommendation 1 of docs/PLAN_2026-12-03.md answers that a provisional value is
+shown only when a fixed rule picks it. A run made before then can still name it
+(`report_wording.precedence_why.specificity`).
 """
 
 from __future__ import annotations
@@ -37,7 +45,7 @@ class PrecedenceResult:
     # document id has to guess which of that document's records won, and can
     # pair one record's value with another's quote (CLAUDE.md open item 7).
     winner: FieldRecord | None
-    rule_applied: str  # "recency" | "domain_authority" | "specificity" | "no_silent_resolution"
+    rule_applied: str  # "recency" | "domain_authority" | "no_silent_resolution"
 
     @property
     def value(self) -> Any:  # Any: a record's normalized value has no single type
@@ -57,7 +65,6 @@ def apply_precedence(field_def: FieldDef, records: list[FieldRecord]) -> Precede
     for rule_name, winner_fn in (
         ("recency", _recency_winner),
         ("domain_authority", lambda rs: _domain_authority_winner(field_def, rs)),
-        ("specificity", _specificity_winner),
     ):
         winner = winner_fn(records)
         if winner is not None:
@@ -95,20 +102,3 @@ def _domain_authority_winner(field_def: FieldDef, records: list[FieldRecord]) ->
         if _AUTHORITY_CAMP.get(r.provenance.doc_kind) == field_def.source_priority
     ]
     return matching[0] if len(matching) == 1 else None
-
-
-def _specificity_winner(records: list[FieldRecord]) -> FieldRecord | None:
-    """Extraction confidence as a proxy for "explicit value vs. implied by prose" —
-    the closest signal already on hand; not a literal parse of source phrasing.
-    Decisive only if every record with the highest confidence comes from one
-    document; then the first of them wins.
-
-    A tie inside one document is still that document's answer: run
-    r-20261013-prompt-c gave two amendment records of 42 months 0.97 each, and
-    the whole-study duration was left with no value although only one document
-    stood against the RFP (item 1 of Oliver's Prompt B, 2026-10-16). A tie
-    between documents is not decisive.
-    """
-    max_conf = max(r.confidence for r in records)
-    top = [r for r in records if r.confidence == max_conf]
-    return top[0] if len({r.provenance.doc_id for r in top}) == 1 else None

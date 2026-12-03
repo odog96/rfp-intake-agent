@@ -119,7 +119,9 @@ class TestTheStageFiveFields:
                 ["matching_stated", "not_matching_stated", "no_placebo", "not_specified"],
             ),
             ("blinding.unblinded_staff_stated", ["true", "false", "not_specified"]),
-            ("visits.schedule_present", ["yes_body", "yes_appendix", "no"]),
+            # Yes or No only since 3 December 2026 (Angus's comment 7): where the
+            # schedule sits is in the Where column and Appendix A.
+            ("visits.schedule_present", ["true", "false"]),
         ],
     )
     def test_the_enums_are_exactly_as_the_plan_sets_them(
@@ -660,7 +662,7 @@ class TestTheDisplayKeysOfThe20261012Brief:
             tmp_path,
             follows_conflict_of="g1.a",
             follow_wording={
-                "only_some": "Only {docs}: {value}", "if_others_right": "{others}",
+                "none_side": "None planned, so no timing", "silent_side": "Gives no timing",
                 "when_others_say": [0],
             },
             display={"kind": "scopes", "scopes": [{"phrases": ["study"], "label": "Whole"}]},
@@ -668,7 +670,8 @@ class TestTheDisplayKeysOfThe20261012Brief:
         ))
         field = registry.get_field("g1.b")
         assert field.follow_wording is not None
-        assert field.follow_wording.only_some == "Only {docs}: {value}"
+        assert field.follow_wording.none_side == "None planned, so no timing"
+        assert field.follow_wording.silent_side == "Gives no timing"
         # A number in the YAML is read as the stored value's words.
         assert field.follow_wording.when_others_say == ["0"]
         assert isinstance(field.display, ScopesDisplay)
@@ -688,19 +691,20 @@ class TestTheDisplayKeysOfThe20261012Brief:
     def test_follow_wording_needs_a_disagreement_to_follow(self, tmp_path: Path) -> None:
         with pytest.raises(RegistryValidationError, match="follows no conflict"):
             load_registry(self._write(tmp_path, follow_wording={
-                "only_some": "{value}", "if_others_right": "{others}", "when_others_say": ["0"],
+                "none_side": "None", "silent_side": "Silent", "when_others_say": ["0"],
             }))
 
     @pytest.mark.parametrize("wording", [
-        {"only_some": "no value here", "if_others_right": "{others}", "when_others_say": ["0"]},
-        {"only_some": "{value}", "if_others_right": "no others here", "when_others_say": ["0"]},
+        {"none_side": "", "silent_side": "Gives no timing", "when_others_say": ["0"]},
+        {"none_side": "None planned", "silent_side": "", "when_others_say": ["0"]},
+        {"none_side": "None planned", "silent_side": "Gives no timing", "when_others_say": []},
     ])
-    def test_follow_wording_names_what_it_fills(
-        self, tmp_path: Path, wording: dict[str, str]
+    def test_follow_wording_has_words_for_each_side(
+        self, tmp_path: Path, wording: dict[str, object]
     ) -> None:
         # A field that does not parse fails as pydantic's error, like every other
         # FieldDef error; only the cross-field checks raise RegistryValidationError.
-        with pytest.raises(ValueError, match="must contain"):
+        with pytest.raises(ValueError, match="none_side|silent_side|when_others_say"):
             load_registry(self._write(
                 tmp_path, follows_conflict_of="g1.a", follow_wording=wording,
             ))
@@ -1280,13 +1284,17 @@ class TestTheKeysOfThe29October2026Layout:
         with pytest.raises(RegistryValidationError, match=re.escape(message)):
             load_registry(self._write(tmp_path, **shown_under))
 
-    def test_the_real_registry_prints_two_variables_under_the_patient_timeline(
+    def test_the_real_registry_prints_nothing_under_the_patient_timeline(
         self, fields_yaml_path: Path
     ) -> None:
+        """Angus Gray, 3 December 2026 (comments 13 and 14): the time window to
+        budget for and the whole-study duration, the two variables printed under
+        the patient timeline, are removed."""
         registry = load_registry(fields_yaml_path)
-        under = [f.id for f in registry.fields if f.shown_under is not None]
-        assert sorted(under) == ["timeline.budget_window", "timeline.total_duration"]
-        assert {registry.get_field(i).shown_under for i in under} == {"timeline.periods"}
+        assert [f.id for f in registry.fields if f.shown_under is not None] == []
+        for gone in ("timeline.budget_window", "timeline.total_duration",
+                     "monitoring.unblinded_required"):
+            assert gone not in [f.id for f in registry.fields]
 
     def test_the_real_patient_timeline_lists_its_periods_always(
         self, fields_yaml_path: Path
@@ -1297,7 +1305,9 @@ class TestTheKeysOfThe29October2026Layout:
         field = registry.get_field("timeline.periods")
         display = field.display
         assert isinstance(display, PeriodsDisplay)
-        assert display.always["screening"] == "Screening"
+        # Angus's comment 10 (3 December 2026): screening and run-in on one line.
+        assert display.always["screening"] == "Screening / run-in"
+        assert display.join == {"run_in": "screening"}
         assert "other" not in display.always
         [order] = [k for k in field.entry_keys() if k.name == display.order_key]
         assert set(display.always) <= set(order.values)
@@ -1351,3 +1361,101 @@ def test_the_also_line_starts_with_words_page_one_quotes(fields_yaml_path: Path)
     with pytest.raises(ValidationError, match="must start with words"):
         ReportWording.model_validate({**wording, "side_also": "{doc} also gives: {value}"})
     assert ReportWording.model_validate(wording).side_also.startswith("Also read in the")
+
+
+class TestTheKeysOf3December2026:
+    """Angus Gray's comments of 3 December 2026 (docs/PLAN_2026-12-03.md): values
+    only a rule gives (`rule_values`), a rule that answers only an unanswered
+    field (`only_when_unanswered`), and two periods printed as one line (`join`)."""
+
+    def _write(self, tmp_path: Path, **b: object) -> Path:
+        fields: list[dict[str, object]] = [
+            {"id": "g1.a", "group": "g1", "label": "A", "type": "enum",
+             "values": ["x", "y"]},
+            {"id": "g1.b", "group": "g1", "label": "B", "type": "enum",
+             "values": ["true", "false"], **b},
+        ]
+        data = {
+            "version": 1,
+            "groups": [{"id": "g1", "label": "Group 1"}],
+            "fields": fields,
+            "report_wording": _WORDING,
+        }
+        p = tmp_path / "fields.yaml"
+        p.write_text(yaml.dump(data))
+        return p
+
+    _RULE = {"when_field": "g1.a", "when_value_in": ["x"], "value": "likely",
+             "only_when_unanswered": True, "because": "Read from A.",
+             "review_note": "Worked out from A."}
+
+    def test_a_rule_may_give_a_value_only_rules_give(self, tmp_path: Path) -> None:
+        registry = load_registry(self._write(
+            tmp_path, rule_values=["likely"], resolution_rules=[self._RULE],
+            value_words={"likely": "Likely", "true": "Yes"},
+        ))
+        fd = registry.get_field("g1.b")
+        assert fd.rule_values == ["likely"]
+        [rule] = fd.resolution_rules
+        assert rule.only_when_unanswered and rule.review_note == "Worked out from A."
+
+    def test_a_rule_value_must_be_listed(self, tmp_path: Path) -> None:
+        with pytest.raises(RegistryValidationError):
+            load_registry(self._write(tmp_path, resolution_rules=[self._RULE]))
+
+    def test_rule_values_need_values(self, tmp_path: Path) -> None:
+        with pytest.raises(RegistryValidationError, match="rule_values but no values"):
+            load_registry(self._write(tmp_path, values=None, type="text",
+                                      rule_values=["likely"]))
+
+    def test_a_value_is_not_both(self, tmp_path: Path) -> None:
+        with pytest.raises(RegistryValidationError, match="both values and rule_values"):
+            load_registry(self._write(tmp_path, rule_values=["true"]))
+
+    def test_the_real_registry_joins_run_in_into_screening(self, fields_yaml_path: Path) -> None:
+        from rfp_intake.domain.registry import PeriodsDisplay
+
+        display = load_registry(fields_yaml_path).get_field("timeline.periods").display
+        assert isinstance(display, PeriodsDisplay)
+        assert display.join == {"run_in": "screening"}
+        assert display.absent["run_in"].says == "no run-in"
+        assert display.answer_key == "part_of_this_study"
+        assert set(display.answers) == {"yes", "no"}
+
+    @pytest.mark.parametrize(("join", "message"), [
+        ({"run_in": "nowhere"}, "both must be listed in always"),
+        ({"run_in": "screening", "screening": "treatment"}, "itself joined"),
+    ])
+    def test_a_join_names_two_lines_always_prints(
+        self, fields_yaml_path: Path, join: dict[str, str], message: str,
+    ) -> None:
+        from pydantic import ValidationError
+
+        from rfp_intake.domain.registry import PeriodsDisplay
+
+        display = load_registry(fields_yaml_path).get_field("timeline.periods").display
+        assert isinstance(display, PeriodsDisplay)
+        with pytest.raises(ValidationError, match=message):
+            PeriodsDisplay.model_validate({**display.model_dump(), "join": join})
+
+
+@pytest.mark.parametrize(("field_id", "label"), [
+    ("dosing.duration", "Patient dosing timeframe"),
+    ("dosing.varies_by_cohort", "Does dosing differ by cohort/arm/part?"),
+    ("visits.schedule_present", "Is there a schedule of activities?"),
+    ("blinding.unblinded_staff_stated", "Are unblinded staff and monitoring required?"),
+])
+def test_the_labels_angus_asked_for_on_3_december(
+    fields_yaml_path: Path, field_id: str, label: str,
+) -> None:
+    assert load_registry(fields_yaml_path).get_field(field_id).label == label
+
+
+def test_every_yes_or_no_variable_is_a_question(fields_yaml_path: Path) -> None:
+    """Decision A of docs/PLAN_2026-12-03.md."""
+    yes_no = [
+        f for f in load_registry(fields_yaml_path).fields
+        if not f.derived and (f.type == "bool" or {"true", "false"} <= set(f.values or []))
+    ]
+    assert len(yes_no) >= 6
+    assert [f.label for f in yes_no if not f.label.endswith("?")] == []
