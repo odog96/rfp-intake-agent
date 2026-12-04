@@ -67,6 +67,18 @@ row's Where notes without naming the arm, now that the arms share one cell; the 
 arms in both documents, so it does not arise there. `report.xlsx` follows the PDF only where it shares
 code (visit totals); its other gaps are open item 6.
 
+
+**After report-usability-reviewer's reading of run `r-20261204-dec3-run1` (4 December).** The Patient
+Timeline heading (`plain` of the `timelines` group in `config/fields.yaml`) still described the removed
+time-window and whole-study rows; it now reads "…stage by stage, and how long their whole participation
+lasts." Shown by `scripts/rerender_report.py` as `report-rerender.pdf` (12 pages; 15 pass, 0 fail on
+`scripts/check_review_2026_12_03.py`; 16 of 16 must-hold). Two extraction faults are left for the next
+run and told to Angus in the notes: the treatment line also cites the RFP's interim-analysis sentence
+(RFP p.4), and each arm's dose line applies the first infusion's "initial 120 (±10)-minute" to every
+28-day dose. Also found, not fixed: the schedule table's Where repeats the same pages on all 11 rows;
+Appendix A and B show internal labels ("[Arm:NEOD001]", "Component: screening", "mis-scoped as total");
+the glossary lacks run-in, open-label extension and primary endpoint event.
+
 ### Done 2026-11-23: the report Angus Gray asked for on 29 October
 
 Oliver asked on the evening of 22 November for a report that answers every request Angus Gray has

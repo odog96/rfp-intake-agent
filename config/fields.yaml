@@ -434,8 +434,8 @@ groups:
   - id: timelines
     label: Patient Timeline
     plain: >
-      How long one patient takes part in the study, stage by stage, then the time window to
-      budget for and how long the whole study runs.
+      How long one patient takes part in the study, stage by stage, and how long their whole
+      participation lasts.
     search_hints:
       headings: ["Study Duration", "Study Timelines", "Timeline", "Study Period", "Milestones",
                  "Recruitment", "Enrolment", "Enrollment", "Project Schedule", "Deliverables"]
