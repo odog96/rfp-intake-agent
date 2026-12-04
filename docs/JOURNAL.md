@@ -4,12 +4,17 @@ Every `### Done` entry that was in `CLAUDE.md`, moved here unedited on 2026-10-0
 entries were 74% of `CLAUDE.md` and were loaded into every session. Newest first. Nothing in this
 file is current state: `CLAUDE.md` holds current state, and where the two disagree, `CLAUDE.md` wins.
 
-### Built 2026-12-03: Angus Gray's 15 comments on the run 6 report (live run not yet made)
+### Built 2026-12-03: Angus Gray's 15 comments on the run 6 report (run 4 December)
 
 Angus returned the run 6 report (`r-20261123-oct29-run6`, the re-render sent on 24 November) with
 15 sticky-note comments on report pages 2 to 4. Oliver agreed the plan on 3 December
 (`docs/PLAN_2026-12-03.md`, decisions A, B and C). Every change is built on branch
-`claude/project-thread-9yts4y`; the live run waits for a Bedrock key in the environment.
+`claude/project-thread-9yts4y`. Live run `r-20261204-dec3-run1` (4 December, 13:24 to 13:30 UTC, 8
+contradiction clusters, 3 EXTRACT errors): must-hold 16 of 16, `check_review_2026_12_03.py` 15 pass,
+0 fail, 0 look, 38 of 39 variables with a value, 12 pages. On this pair the unblinded row is stated
+(Yes, Amendment p.54, Confirmed), so the placebo rules did not fire; the run-in line reads "28 days
+(Day -28 to Month 1-Day 1); no run-in", Confirmed. Run 6's run folder is gone, so
+run-comparison-reviewer could not compare against it.
 
 **What each comment changed.**
 1. Arms: printed inside the "Cohorts / arms / dose levels / parts" Value cell, the arm's name in

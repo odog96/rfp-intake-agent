@@ -70,15 +70,17 @@ Source: `/home/cdsw/how_to_resond.txt`, adapted for this project.
 
 ## Current status (as of 2026-12-03)
 
-**Angus Gray's 15 comments of 3 December 2026 on the run 6 report are built, not yet run live.**
+**Angus Gray's 15 comments of 3 December 2026 on the run 6 report are built and run live.** Run
+`r-20261204-dec3-run1` (about 6.5 minutes, 8 contradiction clusters, 3 EXTRACT errors): 16 of 16
+must-hold facts pass, `scripts/check_review_2026_12_03.py` gives 15 pass, 0 fail, 0 look, and
+`report.pdf` (12 pages) reads "Values found for 38 of 39 variables".
 The build contract is `docs/PLAN_2026-12-03.md`, which wins over the sections below and over
 `docs/PLAN_2026-10-02.md` where they disagree; the "Built 2026-12-03" entry in `docs/JOURNAL.md`
 says what each comment changed. `config/fields.yaml` holds 39 fields: the time window to budget
 for, the whole-study duration and the separate unblinded-monitoring row are gone, screening and
 run-in are one line, and every yes-or-no variable is a question. The `specificity` precedence rule
 no longer picks a value. Must-hold fact 5 is retired and facts 15 to 17 added; run
-`scripts/check_review_2026_12_03.py` on the next report. The live run waits for a Bedrock key
-(`AWS_BEARER_TOKEN_BEDROCK`) in the environment.
+`scripts/check_review_2026_12_03.py` on the next report.
 
 ## Status as of 2026-11-23 (history; the 2026-12-03 section above wins)
 
