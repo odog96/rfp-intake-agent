@@ -79,6 +79,21 @@ run and told to Angus in the notes: the treatment line also cites the RFP's inte
 Appendix A and B show internal labels ("[Arm:NEOD001]", "Component: screening", "mis-scoped as total");
 the glossary lacks run-in, open-label extension and primary endpoint event.
 
+
+**Audit of 4 December and live run `r-20261204-dec3-run2` (Oliver approved the audit's six fixes).**
+The audit is `/mnt/project-files/dec3-comments/audit-4-december.md`. Built: `PeriodsDisplay.no_length`
+prints "No document says how long to budget treatment for; ask the sponsor." under the treatment line
+when no passage gives a length (Angus Gray, 29 October, 00:09 to 00:13); `schedule_table.off_site_phrases`
+and `wording.off_site` quote, under the visit totals, a passage of the schedule's variable that says not
+all visits are at the site (Amendment p.13). The audit's "up to 9 of 12" is not printed: p.13 gives no
+number, and p.14 puts the first chemotherapy cycle's weekly bortezomib at the site. Three hints tightened
+(`design.overview` leaves out sample-size assumptions; `design.parts` `dose` never holds infusion length;
+the treatment `end` never comes from an interim-analysis passage). Run 2 (about 6 minutes, 8 clusters,
+3 EXTRACT errors): 16 of 16 must-hold, 15 pass on `scripts/check_review_2026_12_03.py`, 38 of 39
+variables, 12 pages; no "accrual" or "18 months" in the report, the Treatment line cites Amendment p.12
+only, and the arm dose lines read "… IV infusion, once every 28 days". Still in Appendix A: "[Arm:" and
+"Component:" labels. Run-comparison-reviewer was not run on run 2.
+
 ### Done 2026-11-23: the report Angus Gray asked for on 29 October
 
 Oliver asked on the evening of 22 November for a report that answers every request Angus Gray has

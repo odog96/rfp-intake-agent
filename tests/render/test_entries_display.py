@@ -462,6 +462,27 @@ class TestTimeline:
         assert not any(t.variable in ("Time window to budget for", "Whole study", "Run-in")
                        for t in row.table)
 
+    def test_a_treatment_with_no_length_says_to_ask_the_sponsor(self) -> None:
+        """Angus Gray, 29 October 2026: how long to budget a treatment that runs
+        until an event count; audit of 4 December 2026."""
+        records = [r for r in _timeline() if "18 months" not in r.quote] + [_rec(
+            "timeline.periods", {"component": "treatment", "label": "Treatment",
+                                 "start": "Month 1-Day 1",
+                                 "end": "approximately 156 primary endpoint events"},
+            None, AM, 12, "until approximately 156 primary endpoint events",
+        )]
+        _, model = _report(records)
+        [treatment] = [t for t in _row(model, "timeline.periods").table
+                       if t.variable == "Treatment"]
+        note = get_registry().get_field("timeline.periods").display.no_length["treatment"]  # type: ignore[union-attr]
+        assert note in treatment.notes
+
+    def test_a_treatment_with_a_length_has_no_such_note(self) -> None:
+        _, model = _report(_timeline())
+        [treatment] = [t for t in _row(model, "timeline.periods").table
+                       if t.variable == "Treatment"]
+        assert not any("ask the sponsor" in n for n in treatment.notes)
+
     def test_a_counted_schedule_with_no_run_in_column_says_no_run_in(self) -> None:
         _, model = _report(_timeline(), schedules=[_schedule("Screening", "Month 1", "Month 2")])
         row = _row(model, "timeline.periods")

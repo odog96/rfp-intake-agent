@@ -997,7 +997,7 @@ def build_report_model(state: RunState, registry: Registry) -> ReportModel:
     schedule = _visit_schedule(shown, registry, docs)
     if schedule is not None:
         _show_schedule(
-            schedule, registry, shown_as, rows_by_field, by_field, docs,
+            schedule, registry, shown_as, rows_by_field, by_field, docs, state.resolved,
         )
 
     # A variable no document gives, with what its `when_not_found` says about
@@ -2633,6 +2633,9 @@ def _periods_row(
                 (r.provenance.doc_id, r.provenance.page, r.quote) for r in stating if r.quote
             ]
             line.cited = [r.provenance for r in stating]
+            no_length = display.no_length.get(str(value))
+            if no_length and entry.value(display.length_key) in (None, ""):
+                line.where_notes.append(no_length)
             line.below = _differ_rows(fd, entry, unsettled, group, {}, docs, wording)
             lines.append((place(value), line))
             if part is None:
@@ -3128,6 +3131,7 @@ def _show_schedule(
     rows_by_field: dict[str, list[Row]],
     by_field: dict[str, list[ResolvedField]],
     docs: _Docs,
+    resolved: list[ResolvedField] | None = None,
 ) -> None:
     """The counted table in the row of the variable marked `from_schedule:
     table`, and the stage totals in the row marked `from_schedule:
@@ -3201,14 +3205,45 @@ def _show_schedule(
             below.append(_line_row(
                 totals_fd, None, text, rf.status, docs.pages(_stating(rf, totals_fd)), [rf],
             ))
+    notes = [ReportWording.fill(wording.counted_note, heading=headings)]
+    if table_fd is not None:
+        # The table's own variable is kept out of the printed entries once the
+        # table is counted (report_entries), so its passages come from the run.
+        notes += _off_site_notes(
+            [rf for rf in (resolved or []) if rf.field_id == table_fd.id], config, docs,
+        )
     row = _display_row(
         totals_fd, members, ReportWording.fill(w.totals_head, heading=headings), sources,
-        lines, [ReportWording.fill(wording.counted_note, heading=headings)],
+        lines, notes,
     )
     row.below = below
     _counted_by_tool(row, wording)
     row.review_text = "; ".join(schedule.flagged)
     shown_as[totals_fd.id] = row
+
+
+def _off_site_notes(
+    entries: list[ResolvedField], config: ScheduleTable, docs: _Docs,
+) -> list[str]:
+    """A note per passage of the schedule's own variable that says some visits
+    need not be at the study site, quoted with its page, so a total of visits
+    is never read as a count of site visits (audit of 4 December 2026). Only a
+    passage's own words are matched, never a model's summary of them."""
+    phrases = [" ".join(p.lower().split()) for p in config.off_site_phrases]
+    if not phrases or not config.wording.off_site:
+        return []
+    notes: list[str] = []
+    seen: set[str] = set()
+    for rf in entries:
+        # Each passage's own page: a statement carries the page its quote is on.
+        for st in rf.statements:
+            quote = " ".join((st.quote or "").split())
+            if not quote or quote in seen or not any(p in quote.lower() for p in phrases):
+                continue
+            seen.add(quote)
+            pages = docs.pages([st.provenance])
+            notes.append(ReportWording.fill(config.wording.off_site, quote=quote, pages=pages))
+    return notes
 
 
 def _counted_by_tool(row: Row, wording: ReportWording) -> None:

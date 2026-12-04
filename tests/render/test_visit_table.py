@@ -548,3 +548,37 @@ def test_the_real_table_1_shows_there_is_no_run_in(protocol_state: RunState) -> 
     assert line.values == ["Screening not found in the documents; no run-in"]
     assert line.where.startswith("Protocol p.26")
     assert get_registry().report_wording.period_not_found not in line.notes
+
+
+class TestOffSiteNote:
+    """Audit of 4 December 2026: the 24 November email warned that some of Months
+    1-3's counted visits may be away from the site, and the report dropped it.
+    A passage of the schedule's variable that says so is quoted under the totals,
+    with its own page (`schedule_table.off_site_phrases`)."""
+
+    QUOTE = ("For Months 1 through 3, subjects will be assessed weekly, although not all "
+             "visits are required to be at the study site.")
+
+    def _state(self, protocol_state: RunState, quote: str) -> RunState:
+        record = FieldRecord(
+            field_id=TABLE, group="visits", raw_value="weekly", value="weekly", quote=quote,
+            provenance=Provenance(doc_id="doc-protocol", doc_kind="protocol", page=13,
+                                  printed_page="11"),
+            confidence=0.9,
+        )
+        resolved = [
+            rf.model_copy(update={"statements": [record]}) if rf.field_id == TABLE else rf
+            for rf in protocol_state.resolved
+        ]
+        return protocol_state.model_copy(update={"resolved": resolved})
+
+    def test_the_passage_is_quoted_under_the_totals(self, protocol_state: RunState) -> None:
+        row = _row(get_registry(), self._state(protocol_state, self.QUOTE), TOTALS)
+        [note] = [n for n in row.where_notes if "study site" in n]
+        assert self.QUOTE in note
+        assert "p.13 (printed p.11)" in note
+
+    def test_no_note_without_such_a_passage(self, protocol_state: RunState) -> None:
+        row = _row(get_registry(), self._state(protocol_state, "Subjects attend weekly."),
+                   TOTALS)
+        assert not any("study site" in n for n in row.where_notes)

@@ -261,6 +261,10 @@ schedule_table:
     unplaced: "Not placed in a row: {text}"
     # A total a document states itself, printed under the counted ones.
     stated: "A document states: {value} ({pages})"
+    # A note under the stage totals quoting a passage that says some visits need not be at
+    # the site (audit of 4 December 2026: the 24 November email warned that some of Months
+    # 1-3's 12 visits may be away from the site, and the 4 December report dropped it).
+    off_site: "Not every visit counted here has to be at the study site: \"{quote}\" ({pages})"
     # Printed in grey under the table when only assessments are counted. `{column}`
     # is `assessments` above; `{items}` the labels of the considerations below with
     # `assessment: false`, in their order.
@@ -274,6 +278,12 @@ schedule_table:
       visit lists the ones the Schedule of Events marks for it."
   # A ruled table inside a kept section whose heading says one of these is a schedule.
   headings: [schedule of events, schedule of activities, time and events schedule, soa, soe]
+  # Words in a passage of the schedule's own variable that say some visits need not be at the
+  # study site; such a passage is quoted under the stage totals (wording.off_site).
+  off_site_phrases: ["not all visits are required to be at the study site",
+                     "need not be at the study site", "do not need to be at the study site",
+                     "may be conducted remotely", "may be performed remotely",
+                     "home visit", "telephone visit"]
   # A schedule under a heading saying one of these is not counted: it is the
   # follow-up for patients who stop treatment early, which IQVIA budgets separately
   # (docs/ANALYST_PROCEDURE_PROTOCOL.md section 9).
@@ -611,7 +621,8 @@ fields:
       Brief factual overview of the overall design. State the design type (e.g. randomised,
       double-blind, placebo-controlled, dose-escalation, crossover), and whether the study is
       single-part or multi-part. 2-4 sentences maximum, drawn only from the document. Leave
-      out the stratification factors.
+      out the stratification factors, and every length or number a sample-size, power or
+      statistical section assumes (an accrual period, an assumed treatment or follow-up period).
     # "I don't really care about the stratification factors" (Angus Gray, 1 October 2026). The
     # hint names no person: ADJUDICATE is shown the hint, and run r-20261123-oct29-run4's
     # Appendix B repeated "which Angus Gray asked be omitted" to Angus.
@@ -673,8 +684,8 @@ fields:
       In raw_value, `name` is what the part is, as the document names it ("NEOD001 plus
       standard of care", "Part A"); `document_label` is the document's own number, letter or
       group name for it ("Group 1", "Arm A"), only where it gives one; `dose` is the dose and
-      how it is given ("24 mg/kg IV infusion") and `schedule` how often ("every 28 days"), each
-      only as the document states it for this part; `n_subjects` is the number of subjects in
+      how it is given ("24 mg/kg IV infusion"), never how long one infusion lasts, and
+      `schedule` how often ("every 28 days"), each only as the document states it for this part; `n_subjects` is the number of subjects in
       this part alone, never the study's total. A control arm's dose and schedule go in `dose`
       and `schedule` like any other arm's, also when the control is a placebo ("normal saline
       IV infusion", "every 28 days"); `description` never holds a dose or a schedule.
@@ -1128,7 +1139,8 @@ fields:
       on Day 1"; "study completion", not "At the time of study completion".
       Where treatment has no fixed length - it runs until a number of events has occurred, or
       until the study ends - leave `duration` out and put that condition in `end`, in the
-      document's words ("approximately 300 primary endpoint events"). A follow-up visit set a
+      document's words ("approximately 300 primary endpoint events"), read only from a passage
+      about treatment or the end of the study, never from one about an interim analysis. A follow-up visit set a
       time after the last dose is follow_up: `duration` that time ("14-21 days"), `start` "Last
       dose", `end` that visit's name.
       For open_label_extension and long_term_follow_up, `part_of_this_study` is "no" where the
@@ -1169,6 +1181,11 @@ fields:
         treatment: Treatment
         follow_up: Follow-up
         overall_participation: Overall patient participation
+      # Angus Gray, 29 October 2026 (00:09 to 00:13): for a treatment that runs until an
+      # event count, how long to budget it for, which the RFP's study duration does not say.
+      # Printed only where no passage gives the treatment a length (audit of 4 December 2026).
+      no_length:
+        treatment: "No document says how long to budget treatment for; ask the sponsor."
       when_stated:
         open_label_extension: Open-label extension
         long_term_follow_up: Long-term follow-up

@@ -80,7 +80,9 @@ says what each comment changed. `config/fields.yaml` holds 39 fields: the time w
 for, the whole-study duration and the separate unblinded-monitoring row are gone, screening and
 run-in are one line, and every yes-or-no variable is a question. The `specificity` precedence rule
 no longer picks a value. Must-hold fact 5 is retired and facts 15 to 17 added; run
-`scripts/check_review_2026_12_03.py` on the next report.
+`scripts/check_review_2026_12_03.py` on the next report. After the audit of 4 December, run
+`r-20261204-dec3-run2` (16 of 16 must-hold, 15 pass, 38 of 39) is the report sent to Angus; the
+JOURNAL entry's last paragraph says what changed.
 
 ## Status as of 2026-11-23 (history; the 2026-12-03 section above wins)
 

@@ -442,6 +442,12 @@ class PeriodsDisplay(BaseModel):
     # (Angus Gray, 3 December 2026: "not all studies have a run-in period, so
     # if not found, then it can be more confident that there is no run-in").
     absent: dict[str, PeriodAbsent] = Field(default_factory=dict)
+    # A grey note under the line of a value whose passages give no `length_key`
+    # (Angus Gray, 29 October 2026, on a treatment that runs until an event
+    # count: how long to budget it for, which no document may say; audit of
+    # 4 December 2026). Never printed where any passage gives a length.
+    no_length: dict[str, str] = Field(default_factory=dict)
+    length_key: str = "duration"
 
     @field_validator("always", "when_stated")
     @classmethod
@@ -1064,6 +1070,10 @@ class ScheduleWording(BaseModel):
     left_out: str
     flagged_table: str
     considerations_plain: str
+    # A grey note under the stage totals where a passage of the variable marked
+    # `from_schedule: table` says not every visit is at the study site
+    # (`ScheduleTable.off_site_phrases`; audit of 4 December 2026).
+    off_site: str = ""
 
     @model_validator(mode="after")
     def _names_only_its_own(self) -> ScheduleWording:
@@ -1073,7 +1083,7 @@ class ScheduleWording(BaseModel):
             "total_line": {"stage", "total", "parts"}, "total_one": {"stage", "total"},
             "says_line": {"stage", "says"}, "no_stage": {"periods"}, "unplaced": {"text"},
             "stated": {"value", "pages"}, "left_out": {"column", "items"},
-            "flagged_table": {"heading"},
+            "flagged_table": {"heading"}, "off_site": {"quote", "pages"},
         }
         for name, value in self:
             unknown = set(placeholders(value)) - allowed.get(name, set())
@@ -1102,6 +1112,11 @@ class ScheduleTable(BaseModel):
     stages: list[ScheduleStage] = Field(default_factory=list)
     count_non_assessments: bool = False
     considerations: list[Consideration] = Field(default_factory=list)
+    # Words that, in a passage of the variable marked `from_schedule: table`,
+    # say some counted visits need not be at the study site ("not all visits
+    # are required to be at the study site"). Matched ignoring case and line
+    # breaks; each matching passage is quoted under the totals, `wording.off_site`.
+    off_site_phrases: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _unique_considerations(self) -> ScheduleTable:
