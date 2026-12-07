@@ -252,6 +252,8 @@ schedule_table:
     # The total-visits row: its value, then a line per stage. A stage's total is a
     # sum the tool did, shown with its parts (exception A of Prompt C).
     totals_head: "Counted from {heading}:"
+    # Not printed since 3 December 2026: the row gives each total only, and the parts are in
+    # Appendix A (Angus Gray: "Doesn't need to show the maths here").
     total_line: "{stage}: {total} ({parts})"
     total_one: "{stage}: {total}"
     says_line: "{stage}: {says}"
@@ -259,6 +261,10 @@ schedule_table:
     unplaced: "Not placed in a row: {text}"
     # A total a document states itself, printed under the counted ones.
     stated: "A document states: {value} ({pages})"
+    # A note under the stage totals quoting a passage that says some visits need not be at
+    # the site (audit of 4 December 2026: the 24 November email warned that some of Months
+    # 1-3's 12 visits may be away from the site, and the 4 December report dropped it).
+    off_site: "Not every visit counted here has to be at the study site: \"{quote}\" ({pages})"
     # Printed in grey under the table when only assessments are counted. `{column}`
     # is `assessments` above; `{items}` the labels of the considerations below with
     # `assessment: false`, in their order.
@@ -272,6 +278,12 @@ schedule_table:
       visit lists the ones the Schedule of Events marks for it."
   # A ruled table inside a kept section whose heading says one of these is a schedule.
   headings: [schedule of events, schedule of activities, time and events schedule, soa, soe]
+  # Words in a passage of the schedule's own variable that say some visits need not be at the
+  # study site; such a passage is quoted under the stage totals (wording.off_site).
+  off_site_phrases: ["not all visits are required to be at the study site",
+                     "need not be at the study site", "do not need to be at the study site",
+                     "may be conducted remotely", "may be performed remotely",
+                     "home visit", "telephone visit"]
   # A schedule under a heading saying one of these is not counted: it is the
   # follow-up for patients who stop treatment early, which IQVIA budgets separately
   # (docs/ANALYST_PROCEDURE_PROTOCOL.md section 9).
@@ -432,8 +444,8 @@ groups:
   - id: timelines
     label: Patient Timeline
     plain: >
-      How long one patient takes part in the study, stage by stage, then the time window to
-      budget for and how long the whole study runs.
+      How long one patient takes part in the study, stage by stage, and how long their whole
+      participation lasts.
     search_hints:
       headings: ["Study Duration", "Study Timelines", "Timeline", "Study Period", "Milestones",
                  "Recruitment", "Enrolment", "Enrollment", "Project Schedule", "Deliverables"]
@@ -609,7 +621,8 @@ fields:
       Brief factual overview of the overall design. State the design type (e.g. randomised,
       double-blind, placebo-controlled, dose-escalation, crossover), and whether the study is
       single-part or multi-part. 2-4 sentences maximum, drawn only from the document. Leave
-      out the stratification factors.
+      out the stratification factors, and every length or number a sample-size, power or
+      statistical section assumes (an accrual period, an assumed treatment or follow-up period).
     # "I don't really care about the stratification factors" (Angus Gray, 1 October 2026). The
     # hint names no person: ADJUDICATE is shown the hint, and run r-20261123-oct29-run4's
     # Appendix B repeated "which Angus Gray asked be omitted" to Angus.
@@ -617,7 +630,9 @@ fields:
 
   - id: design.is_multipart
     group: study_design
-    label: Multi-part study
+    # Phrased as a question since 3 December 2026 (decision A of docs/PLAN_2026-12-03.md):
+    # Angus Gray asked it of the dosing row, so a reader sees a yes-or-no answer is expected.
+    label: Is this a multi-part study?
     type: bool
     aliases: ["single-part", "multi-part", "study parts", "Part A / Part B", "stages"]
     # Angus Gray's variable list (section 1) asks whether the study has parts. Live run
@@ -669,8 +684,8 @@ fields:
       In raw_value, `name` is what the part is, as the document names it ("NEOD001 plus
       standard of care", "Part A"); `document_label` is the document's own number, letter or
       group name for it ("Group 1", "Arm A"), only where it gives one; `dose` is the dose and
-      how it is given ("24 mg/kg IV infusion") and `schedule` how often ("every 28 days"), each
-      only as the document states it for this part; `n_subjects` is the number of subjects in
+      how it is given ("24 mg/kg IV infusion"), never how long one infusion lasts, and
+      `schedule` how often ("every 28 days"), each only as the document states it for this part; `n_subjects` is the number of subjects in
       this part alone, never the study's total. A control arm's dose and schedule go in `dose`
       and `schedule` like any other arm's, also when the control is a placebo ("normal saline
       IV infusion", "every 28 days"); `description` never holds a dose or a schedule.
@@ -731,7 +746,7 @@ fields:
 
   - id: design.first_in_human
     group: study_design
-    label: First-in-human
+    label: Is this a first-in-human study?
     type: enum
     values: [yes, no, not_specified]
     aliases: ["first-in-human", "FIH", "FIM", "first-in-man", "first administration to humans"]
@@ -758,7 +773,7 @@ fields:
 
   - id: design.healthy_volunteers
     group: study_design
-    label: Healthy volunteers included
+    label: Are healthy volunteers included?
     type: enum
     values: [yes, no, not_specified]
     aliases: ["healthy volunteer", "healthy subject", "HV", "normal healthy volunteer", "NHV"]
@@ -836,12 +851,13 @@ fields:
     # so one document's timing was shown as Confirmed in run r-20261007-140411
     # while the count beside it was in dispute. Change 4 of that review.
     follows_conflict_of: interim.count
-    # Fix 2 of the 2026-10-12 brief: the amendment says 0 interim analyses and the
-    # RFP 1, and only the RFP times one, so the timing row says that. The second
-    # sentence is true only where the other document's count is 0.
+    # Fix 2 of the 2026-10-12 brief, laid out per document since 3 December 2026 (Angus
+    # Gray: "Could this be presented on clearer separate lines as per each RFP document like
+    # in the row above?"): the amendment says 0 interim analyses and the RFP 1, and only the
+    # RFP times one, so the amendment's line says it plans none and quotes that sentence.
     follow_wording:
-      only_some: "Only the {docs} gives a timing: {value} ({pages})."
-      if_others_right: "If the {others} is right, there is no interim analysis to time."
+      none_side: None planned, so no timing
+      silent_side: Gives no timing
       when_others_say: ["0"]
 
 # --- Group 4: Treatment and Dosing ------------------------------------------
@@ -917,7 +933,9 @@ fields:
   # offline on samples/Example protocol 2.pdf on 2026-10-16).
   - id: dosing.duration
     group: treatment_dosing
-    label: How long patients are dosed
+    # Renamed 3 December 2026 (Angus Gray): "How long patients are dosed" could be read as
+    # how long one infusion lasts.
+    label: Patient dosing timeframe
     type: text
     scoped: true
     aliases: ["until the end of treatment", "until disease progression", "treatment duration",
@@ -950,7 +968,8 @@ fields:
 
   - id: dosing.varies_by_cohort
     group: treatment_dosing
-    label: Dosing differs by cohort/arm/part
+    # Angus Gray, 3 December 2026: framed as a question, so the reader sees it is yes or no.
+    label: Does dosing differ by cohort/arm/part?
     type: enum
     values: [yes, no, not_specified]
     source_priority: protocol
@@ -1047,33 +1066,34 @@ fields:
 
   - id: visits.schedule_present
     group: visits
-    label: Schedule of activities present
+    label: Is there a schedule of activities?
     type: enum
-    # `"no"` is quoted. Unquoted, YAML reads it as the boolean false, and the
-    # registry would hand the model the enum `yes_body | yes_appendix | false`
-    # beside two string values — see the note on
-    # `blinding.unblinded_staff_stated` below.
-    values: [yes_body, yes_appendix, "no"]
+    # Yes or No only since 3 December 2026 (Angus Gray: "Just Yes/No answer needed. Where the
+    # SOA is located should be in the references and appendix only"). Until then the answers
+    # were "in the main text" and "in an appendix", and run r-20261123-oct29-run6 held the row
+    # in review because the amendment's body table (p.26) and its Appendix 3 table (p.111) gave
+    # the two different answers. `true`/`false`, quoted, as every yes-or-no field here (see the
+    # note on `blinding.unblinded_staff_stated`).
+    values: ["true", "false"]
     value_words:
-      yes_body: Yes, in the main text
-      yes_appendix: Yes, in an appendix
-      "no": "No"
+      "true": "Yes"
+      "false": "No"
     aliases: ["schedule of activities", "schedule of events", "schedule of assessments", "SoA",
               "SoE", "study flow chart", "study calendar", "table of assessments"]
     # Run r-20261123-oct29-run3 answered "no" from Amendment p.13's "Assessment and visit windows
     # are described in the Schedule of Events (Table 1)", a reference to a table on p.26.
     hint: >
-      Whether a schedule of activities exists in this document and WHERE. "yes_body" when the table
-      sits in the numbered body of the document; "yes_appendix" when it sits in an appendix or
-      attachment, which is common and is where to look when the body has none; "no" when
-      the document says it has no such table, or lists what it contains and the list has none. A
-      contents-page entry or a sentence referring to the table ("described in the Schedule of
-      Events (Table 1)") is not the table and does not show the table is missing either: omit
-      the field for that passage. The quote must be the table's own heading or caption.
+      Whether a schedule of activities table exists in this document, in its body or in an
+      appendix or attachment, which is common and is where to look when the body has none.
+      "true" when the table is there; "false" only when the document says it has no such table,
+      or lists what it contains and the list has none. A contents-page entry or a sentence
+      referring to the table ("described in the Schedule of Events (Table 1)") is not the table
+      and does not show the table is missing either: omit the field for that passage. The quote
+      must be the table's own heading or caption.
     plain: >
-      Whether the document contains the grid showing what happens at each appointment, and whether
-      it is in the main text or tucked into an appendix. It is the single most useful table for
-      working out how much a study costs.
+      Whether the document contains the grid showing what happens at each appointment. It is the
+      single most useful table for working out how much a study costs; where it sits is given by
+      the pages beside the answer.
     source_priority: protocol
     budget_driver: true
 
@@ -1089,6 +1109,8 @@ fields:
       duration: text
       start: text
       end: text
+      # Only for open_label_extension and long_term_follow_up (3 December 2026).
+      part_of_this_study: enum[yes, no]
     aliases: ["screening period", "run-in period", "lead-in period", "treatment period",
               "treatment duration", "follow-up period", "open-label extension", "OLE",
               "long-term follow-up", "LTFU", "duration of participation", "time on study"]
@@ -1117,9 +1139,14 @@ fields:
       on Day 1"; "study completion", not "At the time of study completion".
       Where treatment has no fixed length - it runs until a number of events has occurred, or
       until the study ends - leave `duration` out and put that condition in `end`, in the
-      document's words ("approximately 300 primary endpoint events"). A follow-up visit set a
+      document's words ("approximately 300 primary endpoint events"), read only from a passage
+      about treatment or the end of the study, never from one about an interim analysis. A follow-up visit set a
       time after the last dose is follow_up: `duration` that time ("14-21 days"), `start` "Last
       dose", `end` that visit's name.
+      For open_label_extension and long_term_follow_up, `part_of_this_study` is "no" where the
+      document calls it a separate study, protocol or extension study that patients may enter
+      after this one ends, and "yes" where it is a period of this study; leave it out where the
+      document does not say. Never set it on any other period.
       overall_participation for such a study often depends on when the patient enrols ("up to
       about 4 years for patients who enrol first, about 2 years for those who enrol last"):
       give it in `duration` as the document does.
@@ -1129,8 +1156,9 @@ fields:
       follow-up period of 12 months"), whatever it calls the period, treatment included, which
       describes the whole study and not one patient's time; telephone or
       vital-status calls to patients who have stopped treatment; single visits ("Month 1",
-      "Day 8"), which are the visit schedule; and the whole study's duration, which is
-      timeline.total_duration. Omit periods the document does not mention.
+      "Day 8"), which are the visit schedule; and the whole study's duration, from the first
+      patient in to the end of the study, which is not one patient's time. Omit periods the
+      document does not mention.
     source_priority: any
     budget_driver: true
     # One row: a line per period in the order of `component`'s values, each under its own
@@ -1148,11 +1176,16 @@ fields:
       # only where a document states them (`when_stated`), in the same order. `other` is
       # printed only where a document states one, under its own label.
       always:
-        screening: Screening
+        screening: Screening / run-in
         run_in: Run-in
         treatment: Treatment
         follow_up: Follow-up
         overall_participation: Overall patient participation
+      # Angus Gray, 29 October 2026 (00:09 to 00:13): for a treatment that runs until an
+      # event count, how long to budget it for, which the RFP's study duration does not say.
+      # Printed only where no passage gives the treatment a length (audit of 4 December 2026).
+      no_length:
+        treatment: "No document says how long to budget treatment for; ask the sponsor."
       when_stated:
         open_label_extension: Open-label extension
         long_term_follow_up: Long-term follow-up
@@ -1173,67 +1206,50 @@ fields:
       # ("a separate open-label extension study" is not this study's budget).
       names: [label]
       # The first alternative whose keys are all stated, so the longer ones come first.
-      lines: ["{duration}, {start} to {end}", "{duration}, from {start}",
-              "{duration}, until {end}", "{duration}", "From {start} until {end}",
+      # Answer first, the days in brackets (Angus Gray, 3 December 2026: "28 Days (Day -28 to
+      # Month 1, Day 1) ... with the clear answer on the first line"; his 29 October example
+      # was "28 days (Day -28 to Day -1)").
+      lines: ["{duration} ({start} to {end})", "{duration} (from {start})",
+              "{duration} (until {end})", "{duration}", "From {start} until {end}",
               "From {start}", "Until {end}"]
+      # Angus Gray, 3 December 2026: screening and run-in on one line, and where no document
+      # describes a run-in, say there is none rather than "Not found" in review, "not all studies
+      # have a run-in period". The tool says so only where a counted Schedule of Events has no
+      # run-in or lead-in column, and cites the schedule; otherwise the run-in part still says
+      # it was not found (rule 3: not found is not "none").
+      join:
+        run_in: screening
+      joined: "{line}; {heading} {text}"
+      absent:
+        run_in:
+          words: [run in, lead in, run-in, lead-in]
+          says: no run-in
+          note: "No run-in: none of the Schedule of Events' visit columns is a run-in or
+            lead-in, and no passage the tool read describes one."
+      # Angus Gray, 3 December 2026: "If there is no OLE as part of this opportunity/RFP, then
+      # this should say 'No', then it can state that OLE will be budgeted separately upon
+      # completion of the study if that is the information available."
+      answer_key: part_of_this_study
+      answers:
+        "no": "No — {line} (budgeted separately)"
+        "yes": "Yes — {line}"
+      # Angus Gray, 3 December 2026, found run 6's 3.5-4 against 1.5-2 years "a very odd setup";
+      # it is the protocol's own wording for an event-driven study (Amendment p.47), so the
+      # line says why it varies.
+      leads:
+        overall_participation:
+          says: [enroll, enrol, enrolled, enrols, enrolls, enrolment, enrollment]
+          lead: "Varies with when the patient enrols:"
 
-  - id: timeline.budget_window
-    group: timelines
-    label: Time window to budget for
-    type: text
-    aliases: ["for budgeting purposes", "budget assumption", "assume a treatment duration",
-              "study duration", "planned study duration"]
-    # Angus Gray, 29 October 2026: where treatment runs until a number of events, the budget
-    # still needs a time window ("We need to put a time window on these things"), which "would
-    # be in either one of the documents. Or maybe an email".
-    hint: >
-      The length of time the sponsor asks the CRO to plan and cost the study or its treatment
-      for, in the document's own words: a budgeting assumption ("for budgeting purposes, assume
-      48 months of treatment") or the study duration the RFP states ("36 month study
-      duration"). Copy only the words that give that time: leave out an enrolment or accrual
-      period given beside it. Read it from an RFP or another request addressed to the CRO only.
-    plain: >
-      How long the sponsor wants the study, or its treatment, budgeted for. It matters most where
-      treatment has no fixed length and runs until a number of events has occurred.
-    source_priority: rfp
-    budget_driver: true
-    # Not asked of a protocol, an amendment or a schedule of activities: their durations are the
-    # study's own plan, which the timeline and the whole-study duration record. Asked of an RFP
-    # and of any other document, which is how CLASSIFY labels an email or a scope of work ("Or
-    # maybe an email", Angus Gray, 29 October 2026). A document CLASSIFY could not label is
-    # asked for every field (extract/__init__.py), so a failed classification never leaves the
-    # window unread (docs/ARCHITECTURE.md §4.2).
-    only_from: [rfp, other]
-    shown_under: timeline.periods
-    # Where no window is found, the row says to ask the sponsor before the budget is built. It
-    # does not say the RFP is silent: "not found" can also mean the tool could not read the
-    # passage (rule 3).
-    when_not_found:
-      lines: ["Ask the sponsor what time window to budget for."]
-
-  - id: timeline.total_duration
-    group: timelines
-    label: Whole study duration
-    type: text
-    aliases: ["study duration", "total duration", "overall duration", "total study duration",
-              "overall study duration"]
-    hint: >
-      The WHOLE STUDY's duration, from the first patient in to the end of the study, with
-      scope="study". How long one patient takes part is not this field: it is the
-      overall_participation period of timeline.periods, so do not record it here.
-    source_priority: any
-    budget_driver: true
-    # Printed under "Patient timeline" as its "Whole study" line, not as a row of its own
-    # (Angus Gray, 29 October 2026). It stays its own variable, so a disagreement on it is
-    # still numbered and listed in the Disagreements table.
-    shown_under: timeline.periods
-    display:
-      kind: scopes
-      scopes:
-        - phrases: ["study"]
-          label: Whole study
-        - phrases: ["subject"]
-          label: Time each patient spends in the study
+  # `timeline.budget_window` ("Time window to budget for") and `timeline.total_duration` ("Whole
+  # study duration") were removed on 3 December 2026 at Angus Gray's request: the time window
+  # is "too vague/broad, and from the RFPs alone we cannot know the total timeframe, as the
+  # enrolment timelines are calculated later based on our data"; and of the whole study, "The
+  # total patient participation variable higher up is the key total calculation that needs to
+  # be obtained here". This reverses his 29 October ask for a time window (angus-asks T7) and
+  # completes his 1 October "I would just ignore this" of the protocol's 42 months (T2). A
+  # per-patient treatment length an RFP asks to be assumed is still read, as the RFP's side of
+  # the treatment line of timeline.periods. Both are in git history before this date.
 
 # --- Group 7: Blinding and Unblinded Monitoring -----------------------------
   - id: ops.visits_pharmacy_monitoring
@@ -1314,7 +1330,7 @@ fields:
 
   - id: blinding.placebo_matching
     group: blinding_monitoring
-    label: Placebo matches the study drug
+    label: Does the placebo match the study drug?
     type: enum
     values: [matching_stated, not_matching_stated, no_placebo, not_specified]
     # Yes, No or N/A, as Angus Gray asked on 29 October 2026; "as supplied" keeps apart a
@@ -1345,22 +1361,71 @@ fields:
 
   - id: blinding.unblinded_staff_stated
     group: blinding_monitoring
-    label: Unblinded staff stated as required
+    # One row since 3 December 2026, in place of this row and "Unblinded monitoring likely
+    # required" (monitoring.unblinded_required, removed). Angus Gray: "This could be combined
+    # with the above. If the RFPs don't clearly state if unblinded staff are needed, then the
+    # tool should confirm whether or not it is likely required based on information available:
+    # If placebo is matching to the IP, this significantly decreases the likelihood of it being
+    # needed. If the placebo is stated as looking different, then it is very likely to be
+    # required. ... If the study is open label, then these unblinded staff questions are all
+    # N/A". What a document states is extracted as before; the rest is `resolution_rules`
+    # below, from the rows already read, and no model is asked to infer it.
+    label: Are unblinded staff and monitoring required?
     type: enum
     # `true`/`false` and not `yes`/`no`, for two reasons. YAML reads unquoted
     # `yes` and `no` as booleans, so the registry turns them into the strings
     # `true` and `false` whatever is written here. And every other yes-or-no
     # field in this file already uses `true`/`false` — design.first_in_human,
-    # design.healthy_volunteers, dosing.varies_by_cohort,
-    # monitoring.unblinded_required, monitoring.frequency_requested — so making
-    # this one the exception would be the surprise, not the fix.
+    # design.healthy_volunteers, dosing.varies_by_cohort — so making this one the
+    # exception would be the surprise, not the fix.
     values: ["true", "false", not_specified]
+    # Only the rules below give these; the extraction model is never offered them.
+    rule_values: [very_likely, unlikely]
     # Quoted for the same reason as the values: YAML would read the keys as booleans.
     value_words:
       "true": "Yes"
       "false": "No"
+      very_likely: Very likely — the placebo does not match the study drug as supplied
+      unlikely: Unlikely — the placebo matches the study drug as supplied
+    # In this order; the first that applies answers. Open-label answers whatever a document
+    # says. The placebo rules answer only where no document states whether unblinded staff
+    # are needed and the documents do not disagree about it. While the documents disagree
+    # about the placebo, the placebo rules cannot fire (reconcile/rules.py), and the row says
+    # what `when_not_found` says.
+    resolution_rules:
+      - when_field: blinding.design
+        when_value_in: [open_label]
+        status: not_applicable
+        because: >
+          The study is open-label, so nobody is kept blind and no unblinded staff are needed.
+          Read from the blinding design.
+      - when_field: blinding.placebo_matching
+        when_value_in: [not_matching_stated]
+        value: very_likely
+        only_when_unanswered: true
+        because: >
+          No document says whether unblinded staff are needed; the placebo does not match the
+          study drug as supplied, so someone allowed to know the treatment has to prepare it.
+          Read from whether the placebo matches.
+        review_note: >
+          Worked out from whether the placebo matches; no document states it. Confirm before
+          using it.
+      - when_field: blinding.placebo_matching
+        when_value_in: [matching_stated]
+        value: unlikely
+        only_when_unanswered: true
+        because: >
+          No document says whether unblinded staff are needed; the placebo matches the study drug
+          as supplied, which makes them much less likely to be needed. Read from whether the
+          placebo matches.
+        review_note: >
+          Worked out from whether the placebo matches; no document states it. Confirm before
+          using it.
+    when_not_found:
+      lines: ["No passage was found that says whether unblinded staff are needed, and the placebo
+        row does not settle it. Ask the sponsor."]
     aliases: ["unblinded pharmacy staff", "unblinded pharmacist", "unblinded staff",
-              "unblinded site staff", "unblinded personnel"]
+              "unblinded site staff", "unblinded personnel", "unblinded monitor", "unblinded CRA"]
     # The three answers below are not interchangeable and the difference is the
     # whole point of the field. Until 2026-10-03 the hint ended "not_specified
     # where it does not say, which is the common case", and on the live run
@@ -1373,51 +1438,43 @@ fields:
       READ OFF THE PAGE ONLY — no inference. Answer from a sentence about who may know the
       treatment allocation or who handles unblinded drug; a sentence about anything else is not
       evidence for this field.
-      "true" where the document states that unblinded staff are needed, however briefly, for
-      example "access to the study drug should be strictly limited to the unblinded pharmacy
-      staff" or "the Unblinded Pharmacist or their designee will prepare the dose".
+      "true" where the document states that unblinded staff or an unblinded monitor are needed,
+      however briefly, for example "access to the study drug should be strictly limited to the
+      unblinded pharmacy staff", "the Unblinded Pharmacist or their designee will prepare the
+      dose" or "an unblinded monitor will perform drug accountability".
       "false" only where the document states that no unblinded staff are required.
       "not_specified" ONLY where the text you were given does discuss blinding, randomisation or
       study-drug handling and still never says who may be unblinded. Do not answer
       "not_specified" to mean "this excerpt is not about that": if nothing you were given is
       about unblinded staff, return status "not_found" and no value. Never quote a sentence that
       does not mention staff, unblinding or drug handling in support of "not_specified".
-      This field is deliberately narrower than monitoring.unblinded_required, which may answer
-      "likely" from a trigger: this one records what the document actually says.
+      Record only what the document says: never infer it from the placebo, the route of
+      administration or the blinding design, which the tool does from their own rows.
     plain: >
-      Whether the document says in writing that staff who are allowed to know the treatment are
-      needed. A separate question from whether the tool thinks they will be.
+      Whether staff who are allowed to know which treatment each participant gets are needed at
+      the site, and so a separate, unblinded monitor to check their work. The answer is what the
+      documents say; where they say nothing, it is worked out from whether the placebo matches the
+      study drug, and the row says so. On an open-label study the question does not arise.
     source_priority: any
     budget_driver: true
 
-  - id: monitoring.unblinded_required
-    group: blinding_monitoring
-    label: Unblinded monitoring likely required
-    type: enum
-    values: [yes, likely, no, not_specified]
-    # Quoted: YAML reads unquoted yes and no as booleans, and the registry stores the
-    # values above as "true" and "false". The report prints these.
-    value_words:
-      "true": Needed
-      likely: Likely needed
-      "false": Not needed
-    aliases: ["unblinded monitor", "unblinded CRA", "unblinded site staff", "unblinded pharmacist"]
-    hint: >
-      "yes" when the document states it directly. "likely" when the document does not say so but
-      states a trigger that implies it (blinded design with site-level drug preparation, separate
-      blinded/unblinded staff, IP accountability by unblinded personnel, pharmacy manual
-      requirements). When answering "likely", the quote must be the trigger text, and the
-      inference must be stated in `notes`. This field carries real budget weight — do not guess.
-    plain: >
-      Whether someone allowed to see which treatment each participant is on must visit the site. On
-      a blinded study that cannot be the usual monitor, so it means paying for a second one.
-    source_priority: any
-    budget_driver: true
+  # `monitoring.unblinded_required` ("Unblinded monitoring likely required") was removed on
+  # 3 December 2026: Angus Gray asked for it to be combined with the row above, which now
+  # answers both. It is in git history before this date.
 
   - id: monitoring.unblinded_factors
     group: blinding_monitoring
     label: Factors driving unblinded monitoring
     type: list[enum]
+    # Angus Gray, 3 December 2026: on an open-label study "these unblinded staff questions are
+    # all N/A".
+    resolution_rules:
+      - when_field: blinding.design
+        when_value_in: [open_label]
+        status: not_applicable
+        because: >
+          The study is open-label, so there is no unblinded monitoring to drive. Read from the
+          blinding design.
     values: [blinded_vs_open_design, ip_accountability, randomisation_blinding_procedures,
              pharmacy_manual_requirements, separate_blinded_unblinded_staff,
              drug_preparation_requirements, treatment_allocation_visibility,
@@ -1440,6 +1497,13 @@ fields:
     group: blinding_monitoring
     label: Reason / trigger for unblinded monitoring
     type: text
+    resolution_rules:
+      - when_field: blinding.design
+        when_value_in: [open_label]
+        status: not_applicable
+        because: >
+          The study is open-label, so there is no unblinded monitoring to give a reason for. Read
+          from the blinding design.
     # Angus Gray, 29 October 2026, on the unblinded section: the RFP's pharmacy monitoring
     # request belongs at the top, and drug details shown elsewhere "just [don't] need to be
     # repeated here". Live run r-20261123-oct29-run2 wrote this row for the RFP from its

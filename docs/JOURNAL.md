@@ -4,6 +4,96 @@ Every `### Done` entry that was in `CLAUDE.md`, moved here unedited on 2026-10-0
 entries were 74% of `CLAUDE.md` and were loaded into every session. Newest first. Nothing in this
 file is current state: `CLAUDE.md` holds current state, and where the two disagree, `CLAUDE.md` wins.
 
+### Built 2026-12-03: Angus Gray's 15 comments on the run 6 report (run 4 December)
+
+Angus returned the run 6 report (`r-20261123-oct29-run6`, the re-render sent on 24 November) with
+15 sticky-note comments on report pages 2 to 4. Oliver agreed the plan on 3 December
+(`docs/PLAN_2026-12-03.md`, decisions A, B and C). Every change is built on branch
+`claude/project-thread-9yts4y`. Live run `r-20261204-dec3-run1` (4 December, 13:24 to 13:30 UTC, 8
+contradiction clusters, 3 EXTRACT errors): must-hold 16 of 16, `check_review_2026_12_03.py` 15 pass,
+0 fail, 0 look, 38 of 39 variables with a value, 12 pages. On this pair the unblinded row is stated
+(Yes, Amendment p.54, Confirmed), so the placebo rules did not fire; the run-in line reads "28 days
+(Day -28 to Month 1-Day 1); no run-in", Confirmed. Run 6's run folder is gone, so
+run-comparison-reviewer could not compare against it.
+
+**What each comment changed.**
+1. Arms: printed inside the "Cohorts / arms / dose levels / parts" Value cell, the arm's name in
+   bold and its lines under it (`render/report_model.py:_entries_row`, `BlockText.bold`). One status
+   and one Where. A key the documents give different values for is still a row under the variable,
+   headed by the arm's name on its first side only. The parts' GATE reasons are now the row's.
+2. `specificity` (the extraction model's own confidence) no longer picks a provisional value
+   (`config/precedence.yaml` `applied: false`, `reconcile/precedence.py`). A disagreement only
+   recency or domain authority can settle now reads "No value chosen".
+3. "Timing of each interim analysis" prints one side per document of the count's disagreement,
+   under "Documents disagree — see Disagreement N": a document's value with its own quote; "None
+   planned, so no timing" with the quote of a document whose count records all give 0; "Gives no
+   timing" otherwise, with no page (`_add_follow_lines`, `FollowWording` rewritten).
+4. and 5. Labels: "Patient dosing timeframe"; every yes-or-no variable is a question (decision A).
+6. Visit totals: each stage gives its total only; the sum stays in Appendix A.
+7. `visits.schedule_present` is `true`/`false` (Yes or No); where the schedule sits is in Where.
+8. Follows from 7: the Appendix 3 "Also read in" line now gives the row's own answer, so it is not
+   printed (`_also_sides` already skips those).
+9. Period lines read "{duration} ({start} to {end})".
+10. "Screening / run-in" is one line (`PeriodsDisplay.join`). Where no document describes a run-in
+    and a counted Schedule of Events has no run-in or lead-in column, it says "no run-in", Confirmed,
+    citing the schedule's pages (`PeriodsDisplay.absent`, `_absent_row`). Without that evidence the
+    run-in part still says it was not found and the line reads Review (rule 3).
+11. An open-label extension line answers "No — … (budgeted separately)" or "Yes — …" from the new
+    schema key `part_of_this_study` (`PeriodsDisplay.answer_key`/`answers`).
+12. Overall participation leads "Varies with when the patient enrols:" where the document's figure
+    depends on enrolment (`PeriodsDisplay.leads`).
+13. and 14. `timeline.budget_window` and `timeline.total_duration` removed; must-hold fact 5 retired
+    (decision C). `normalize/__init__.py` no longer names `timeline.total_duration`.
+15. `monitoring.unblinded_required` removed; `blinding.unblinded_staff_stated` is "Are unblinded staff
+    and monitoring required?". `resolution_rules`: open-label gives N/A; where no document states it
+    and the documents do not disagree about it (`only_when_unanswered`), "not matching as supplied"
+    gives "Very likely" and "matching" gives "Unlikely" (`rule_values`, never offered to the model),
+    read Review with the reason (`review_note`, decision B). Known limitation: while the placebo is in
+    dispute the rules cannot fire, and the row says its `when_not_found` line.
+
+**Must-hold facts.** Fact 5 retired; fact 9 is 36 of 39; facts 15 (schedule Yes, Confirmed), 16
+(unblinded Yes, Confirmed) and 17 (no run-in: no row and no schedule column names one, new kind
+`no_period`) added. `scripts/check_review_2026_12_03.py` checks the 15 comments on a report PDF.
+`scripts/check_review_2026_10_29.py` now fails its T2, T7 and separate run-in checks on a new
+report, as it should: comments 10, 13 and 14 reverse them.
+
+**Tests.** The render tests written against the three removed variables keep them as fixtures
+(`tests/render/removed_fields_2026_12_03.yaml`), because the display code for their shapes (a
+`scopes` display, `shown_under`, a blinding block) stays. Offline suite: all pass except the 11
+`tests/test_launch_app.py` failures that predate this work.
+
+**Known gaps.** A part's own review note ("Listed only in Amendment, not in RFP.") is printed in the
+row's Where notes without naming the arm, now that the arms share one cell; the test pair lists both
+arms in both documents, so it does not arise there. `report.xlsx` follows the PDF only where it shares
+code (visit totals); its other gaps are open item 6.
+
+
+**After report-usability-reviewer's reading of run `r-20261204-dec3-run1` (4 December).** The Patient
+Timeline heading (`plain` of the `timelines` group in `config/fields.yaml`) still described the removed
+time-window and whole-study rows; it now reads "…stage by stage, and how long their whole participation
+lasts." Shown by `scripts/rerender_report.py` as `report-rerender.pdf` (12 pages; 15 pass, 0 fail on
+`scripts/check_review_2026_12_03.py`; 16 of 16 must-hold). Two extraction faults are left for the next
+run and told to Angus in the notes: the treatment line also cites the RFP's interim-analysis sentence
+(RFP p.4), and each arm's dose line applies the first infusion's "initial 120 (±10)-minute" to every
+28-day dose. Also found, not fixed: the schedule table's Where repeats the same pages on all 11 rows;
+Appendix A and B show internal labels ("[Arm:NEOD001]", "Component: screening", "mis-scoped as total");
+the glossary lacks run-in, open-label extension and primary endpoint event.
+
+
+**Audit of 4 December and live run `r-20261204-dec3-run2` (Oliver approved the audit's six fixes).**
+The audit is `/mnt/project-files/dec3-comments/audit-4-december.md`. Built: `PeriodsDisplay.no_length`
+prints "No document says how long to budget treatment for; ask the sponsor." under the treatment line
+when no passage gives a length (Angus Gray, 29 October, 00:09 to 00:13); `schedule_table.off_site_phrases`
+and `wording.off_site` quote, under the visit totals, a passage of the schedule's variable that says not
+all visits are at the site (Amendment p.13). The audit's "up to 9 of 12" is not printed: p.13 gives no
+number, and p.14 puts the first chemotherapy cycle's weekly bortezomib at the site. Three hints tightened
+(`design.overview` leaves out sample-size assumptions; `design.parts` `dose` never holds infusion length;
+the treatment `end` never comes from an interim-analysis passage). Run 2 (about 6 minutes, 8 clusters,
+3 EXTRACT errors): 16 of 16 must-hold, 15 pass on `scripts/check_review_2026_12_03.py`, 38 of 39
+variables, 12 pages; no "accrual" or "18 months" in the report, the Treatment line cites Amendment p.12
+only, and the arm dose lines read "… IV infusion, once every 28 days". Still in Appendix A: "[Arm:" and
+"Component:" labels. Run-comparison-reviewer was not run on run 2.
+
 ### Done 2026-11-23: the report Angus Gray asked for on 29 October
 
 Oliver asked on the evening of 22 November for a report that answers every request Angus Gray has

@@ -1,0 +1,103 @@
+# The three variables Angus Gray asked on 3 December 2026 to remove from the
+# report (docs/PLAN_2026-12-03.md, changes 13, 14 and 15), as config/fields.yaml
+# defined them until then. Several render tests were written against them as
+# examples of a shape of variable no other field has: a text duration with a
+# `scopes` display and a disagreement the patient timeline shows (whole study),
+# a request read only from the RFP (time window), and a blinding block headline
+# (unblinded monitoring). The display code for those shapes stays, so those
+# tests keep these definitions as fixtures (tests/render/removed_fields.py)
+# rather than lose the coverage. Nothing in src/ or config/ reads this file.
+fields:
+- id: timeline.budget_window
+  group: timelines
+  label: Time window to budget for
+  type: text
+  aliases:
+  - for budgeting purposes
+  - budget assumption
+  - assume a treatment duration
+  - study duration
+  - planned study duration
+  hint: 'The length of time the sponsor asks the CRO to plan and cost the study or
+    its treatment for, in the document''s own words: a budgeting assumption ("for
+    budgeting purposes, assume 48 months of treatment") or the study duration the
+    RFP states ("36 month study duration"). Copy only the words that give that time:
+    leave out an enrolment or accrual period given beside it. Read it from an RFP
+    or another request addressed to the CRO only.
+
+    '
+  plain: 'How long the sponsor wants the study, or its treatment, budgeted for. It
+    matters most where treatment has no fixed length and runs until a number of events
+    has occurred.
+
+    '
+  source_priority: rfp
+  budget_driver: true
+  only_from:
+  - rfp
+  - other
+  shown_under: timeline.periods
+  when_not_found:
+    lines:
+    - Ask the sponsor what time window to budget for.
+- id: timeline.total_duration
+  group: timelines
+  label: Whole study duration
+  type: text
+  aliases:
+  - study duration
+  - total duration
+  - overall duration
+  - total study duration
+  - overall study duration
+  hint: 'The WHOLE STUDY''s duration, from the first patient in to the end of the
+    study, with scope="study". How long one patient takes part is not this field:
+    it is the overall_participation period of timeline.periods, so do not record it
+    here.
+
+    '
+  source_priority: any
+  budget_driver: true
+  shown_under: timeline.periods
+  display:
+    kind: scopes
+    scopes:
+    - phrases:
+      - study
+      label: Whole study
+    - phrases:
+      - subject
+      label: Time each patient spends in the study
+- id: monitoring.unblinded_required
+  group: blinding_monitoring
+  label: Unblinded monitoring likely required
+  type: enum
+  values:
+  - true
+  - likely
+  - false
+  - not_specified
+  value_words:
+    'true': Needed
+    likely: Likely needed
+    'false': Not needed
+  aliases:
+  - unblinded monitor
+  - unblinded CRA
+  - unblinded site staff
+  - unblinded pharmacist
+  hint: '"yes" when the document states it directly. "likely" when the document does
+    not say so but states a trigger that implies it (blinded design with site-level
+    drug preparation, separate blinded/unblinded staff, IP accountability by unblinded
+    personnel, pharmacy manual requirements). When answering "likely", the quote must
+    be the trigger text, and the inference must be stated in `notes`. This field carries
+    real budget weight — do not guess.
+
+    '
+  plain: 'Whether someone allowed to see which treatment each participant is on must
+    visit the site. On a blinded study that cannot be the usual monitor, so it means
+    paying for a second one.
+
+    '
+  source_priority: any
+  budget_driver: true

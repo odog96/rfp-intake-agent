@@ -173,12 +173,14 @@ class TestTheRealProtocol:
         assert row.status == "needs_review"
         assert row.no_figure
 
-    def test_the_stage_totals_print_their_parts(self, protocol_state: RunState) -> None:
+    def test_the_stage_totals_print_their_totals_only(self, protocol_state: RunState) -> None:
+        """Angus Gray, 3 December 2026 (comment 6): each stage gives its total
+        only; the sum of its parts is in Appendix A."""
         row = _row(get_registry(), protocol_state, TOTALS)
         assert row.values[0].items == ["Counted from Table 1: Schedule of Events:"]
         assert [t.text for t in row.block_lines] == [
-            "Screening: 2 (1 + 1)",
-            "Months 1–3: 12 (1 + 3 + 1 + 3 + 1 + 3)",
+            "Screening: 2",
+            "Months 1–3: 12",
             "From Month 4: 1 a month until the study ends",
             "End of treatment: 1",
         ]
@@ -197,7 +199,9 @@ class TestTheRealProtocol:
         with pymupdf.open(stream=pdf, filetype="pdf") as doc:  # type: ignore[no-untyped-call]
             text = " ".join(" ".join(page.get_text().split()) for page in doc)
         assert "Table 1: Schedule of Events — Protocol p.26" in text
-        assert "Months 1–3: 12 (1 + 3 + 1 + 3 + 1 + 3)" in text
+        appendix = text.index("Appendix A — Evidence")
+        assert "Months 1–3: 12 (1 + 3 + 1 + 3 + 1 + 3)" not in text[:appendix]
+        assert "1 + 3 + 1 + 3 + 1 + 3" in text[appendix:]
         assert "Not counted: patients who stop treatment early follow Appendix 3" in text
 
     def test_report_xlsx_has_the_sheet(self, protocol_state: RunState) -> None:
@@ -210,7 +214,7 @@ class TestTheRealProtocol:
         assert rows[0][:2] == ("Table 1: Schedule of Events",
                                "Protocol p.26 (printed p.24), 27 (printed p.25)")
         assert [r[3] for r in rows[2:13]] == ASSESSMENTS
-        assert rows[-3][:1] == ("Months 1–3: 12 (1 + 3 + 1 + 3 + 1 + 3)",)
+        assert rows[-3][:1] == ("Months 1–3: 12",)
 
     def test_the_table_says_what_the_assessments_count_leaves_out(
         self, protocol_state: RunState,
@@ -532,3 +536,49 @@ class TestStageTotals:
             [_column("Week 1", "Day 1", stage="Screening")], counted=False,
             heading="Appendix 3: Schedule Of Events For Subjects Who Stop Early")])
         assert stage_totals(state, get_registry()) == []
+
+
+@pytest.mark.slow
+def test_the_real_table_1_shows_there_is_no_run_in(protocol_state: RunState) -> None:
+    """Angus Gray, 3 December 2026 (comment 10): Table 1 of the real protocol has
+    no run-in or lead-in column, so the timeline says "no run-in" and cites it."""
+    model = build_report_model(protocol_state, get_registry())
+    [row] = [r for g in model.groups for r in g.rows if r.field_id == "timeline.periods"]
+    [line] = [t for t in row.table if t.variable == "Screening / run-in"]
+    assert line.values == ["Screening not found in the documents; no run-in"]
+    assert line.where.startswith("Protocol p.26")
+    assert get_registry().report_wording.period_not_found not in line.notes
+
+
+class TestOffSiteNote:
+    """Audit of 4 December 2026: the 24 November email warned that some of Months
+    1-3's counted visits may be away from the site, and the report dropped it.
+    A passage of the schedule's variable that says so is quoted under the totals,
+    with its own page (`schedule_table.off_site_phrases`)."""
+
+    QUOTE = ("For Months 1 through 3, subjects will be assessed weekly, although not all "
+             "visits are required to be at the study site.")
+
+    def _state(self, protocol_state: RunState, quote: str) -> RunState:
+        record = FieldRecord(
+            field_id=TABLE, group="visits", raw_value="weekly", value="weekly", quote=quote,
+            provenance=Provenance(doc_id="doc-protocol", doc_kind="protocol", page=13,
+                                  printed_page="11"),
+            confidence=0.9,
+        )
+        resolved = [
+            rf.model_copy(update={"statements": [record]}) if rf.field_id == TABLE else rf
+            for rf in protocol_state.resolved
+        ]
+        return protocol_state.model_copy(update={"resolved": resolved})
+
+    def test_the_passage_is_quoted_under_the_totals(self, protocol_state: RunState) -> None:
+        row = _row(get_registry(), self._state(protocol_state, self.QUOTE), TOTALS)
+        [note] = [n for n in row.where_notes if "study site" in n]
+        assert self.QUOTE in note
+        assert "p.13 (printed p.11)" in note
+
+    def test_no_note_without_such_a_passage(self, protocol_state: RunState) -> None:
+        row = _row(get_registry(), self._state(protocol_state, "Subjects attend weekly."),
+                   TOTALS)
+        assert not any("study site" in n for n in row.where_notes)

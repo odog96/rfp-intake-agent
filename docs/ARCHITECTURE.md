@@ -302,7 +302,7 @@ class Contradiction(BaseModel):
     # precedence chose (2026-10-12); None when precedence could not decide.
     winning_record_index: int | None = None
     # For a `conflict`, the precedence rule that decided (`recency`, `domain_authority`,
-    # `specificity`, `no_silent_resolution`), so the report can say why a value is
+    # `specificity` (runs before 3 December 2026 only), `no_silent_resolution`), so the report can say why a value is
     # shown provisionally (Prompt B item 1, 2026-10-16). None on runs made before it.
     precedence_rule: str | None = None
     severity: Literal["high", "medium", "low"] | None = None   # high = changes the budget
@@ -494,8 +494,9 @@ degrades *ranking* rather than *recall*, which is a far safer way to be wrong.
 
 **One exception, since 2026-11-23: `only_from`.** A field may name the kinds of document it is read
 from (`config/fields.yaml`), and EXTRACT then neither asks for it in another kind nor keeps a record of
-it from one (`extract/__init__.py`, `domain/dynamic.py:asked_in`). Only `timeline.budget_window`, the time
-window to budget for, uses it, and it is asked of an RFP and of any document labelled `other` (an email or
+it from one (`extract/__init__.py`, `domain/dynamic.py:asked_in`). No field uses it since 3 December
+2026, when `timeline.budget_window` was removed (Angus Gray's comment 13). That field, the time
+window to budget for, used it, and it is asked of an RFP and of any document labelled `other` (an email or
 a scope of work: "Or maybe an email", Angus Gray, 29 October 2026), never of a protocol, an amendment or a
 schedule of activities, whose durations are the study's own plan and already make the timeline and the
 whole-study duration. **A document CLASSIFY could not label is asked for every field**, so a failed
@@ -991,10 +992,11 @@ Precedence policy (`config/precedence.yaml`), applied only after adjudication:
 2. **Domain authority** — Protocol wins on scientific/design facts (phase, design, dosing, interim analyses,
    blinding). RFP wins on commercial/operational scope (site counts, enrolment targets, monitoring
    frequency asked of the CRO, CRF pages).
-3. **Specificity** — an explicit number beats prose that implies one. In code
-   (`reconcile/precedence.py:_specificity_winner`) this is the highest extraction confidence, decisive
-   when every record at that confidence comes from one document; the first of them wins. A tie between
-   documents is not decisive (item 1 of Prompt B, 2026-10-16).
+3. **Specificity** — not applied since 3 December 2026 (`config/precedence.yaml`, `applied: false`).
+   In code it was the highest extraction confidence, a rating nothing checks; Angus Gray asked how the
+   tool decides which document has clearer information, and `docs/PLAN_2026-12-03.md` change 2 shows a
+   provisional value only where recency or domain authority picks it. A run made before then can still
+   name it.
 
 The rule that chose a value is stored on the disagreement as `precedence_rule`, and the row's "Shown
 provisionally" line says which it was, in `report_wording.precedence_why` (`config/fields.yaml`), not

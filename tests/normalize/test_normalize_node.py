@@ -66,7 +66,7 @@ class TestNormalizeNode:
         from rfp_intake.domain.registry import get_registry
         get_registry.cache_clear()
 
-        record = _make_record("timeline.total_duration", "timelines", "40 months")
+        record = _make_record("dosing.frequency", "treatment_dosing", "40 months")
         state = RunState(
             run_id="test-run",
             records=[record],

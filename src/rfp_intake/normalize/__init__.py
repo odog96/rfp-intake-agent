@@ -70,9 +70,10 @@ def normalize_record(record: FieldRecord, registry: Registry | None = None) -> F
 
 def _is_duration_field(field_id: str) -> bool:
     """Check if a field should attempt duration parsing."""
+    # timeline.total_duration was here until 3 December 2026, when Angus asked for
+    # the "Whole study" row to go (docs/PLAN_2026-12-03.md change 14).
     duration_fields = {
         "dosing.frequency",
-        "timeline.total_duration",
     }
     return field_id in duration_fields
 

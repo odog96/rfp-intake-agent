@@ -68,7 +68,23 @@ Source: `/home/cdsw/how_to_resond.txt`, adapted for this project.
 19. **When told "unclear" or "too dense", rewrite with the missing pieces filled in.**
     Do not defend the original or apologise at length.
 
-## Current status (as of 2026-11-23)
+## Current status (as of 2026-12-03)
+
+**Angus Gray's 15 comments of 3 December 2026 on the run 6 report are built and run live.** Run
+`r-20261204-dec3-run1` (about 6.5 minutes, 8 contradiction clusters, 3 EXTRACT errors): 16 of 16
+must-hold facts pass, `scripts/check_review_2026_12_03.py` gives 15 pass, 0 fail, 0 look, and
+`report.pdf` (12 pages) reads "Values found for 38 of 39 variables".
+The build contract is `docs/PLAN_2026-12-03.md`, which wins over the sections below and over
+`docs/PLAN_2026-10-02.md` where they disagree; the "Built 2026-12-03" entry in `docs/JOURNAL.md`
+says what each comment changed. `config/fields.yaml` holds 39 fields: the time window to budget
+for, the whole-study duration and the separate unblinded-monitoring row are gone, screening and
+run-in are one line, and every yes-or-no variable is a question. The `specificity` precedence rule
+no longer picks a value. Must-hold fact 5 is retired and facts 15 to 17 added; run
+`scripts/check_review_2026_12_03.py` on the next report. After the audit of 4 December, run
+`r-20261204-dec3-run2` (16 of 16 must-hold, 15 pass, 38 of 39) is the report sent to Angus; the
+JOURNAL entry's last paragraph says what changed.
+
+## Status as of 2026-11-23 (history; the 2026-12-03 section above wins)
 
 **The report follows Angus Gray's call of 29 October 2026 (report `r-20261029-140643`, transcript
 GMT20261029-142148), built overnight on 22 to 23 November 2026 on branch

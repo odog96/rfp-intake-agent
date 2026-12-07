@@ -499,7 +499,7 @@ def _value_cell(t: TableRow, styles: dict) -> object:  # type: ignore[type-arg]
         style = ParagraphStyle(f"line{indent:.1f}", parent=cell, leftIndent=indent)
         width = _MAIN_COLS[1] - 8 - indent  # less the cell's 4-point padding each side
         text = _kept(line.text, width, cell) if line.keep else escape(line.text)
-        out.append(Paragraph(text, style))
+        out.append(Paragraph(f"<b>{text}</b>" if line.bold else text, style))
     if t.alert:
         out.append(Paragraph(f'<font color="{_RED.hexval()}">{escape(t.alert)}</font>', cell))
     for g in t.grey:

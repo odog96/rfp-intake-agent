@@ -93,5 +93,5 @@ def test_the_pdf_says_duration_not_stated() -> None:
     )
     # 29 October 2026: the value reads "Not found in the documents" (rule 3),
     # the status Review, and the note is in grey in the Where column.
-    assert ("How long patients are dosed BUDGET Not found in the documents Review "
+    assert ("Patient dosing timeframe BUDGET Not found in the documents Review "
             "Duration not stated") in text

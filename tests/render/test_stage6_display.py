@@ -264,9 +264,8 @@ def test_capital(text: str, want: str) -> None:
 
 
 def test_a_scope_the_documents_worded_is_printed_with_a_capital() -> None:
-    model = _model([_rf("timeline.total_duration", "18 months", scope="accrual period")])
-    # timeline.total_duration has a `scopes` display, so the scope is a part's.
-    assert [r.scope for r in model.all_rows() if r.field_id == "timeline.total_duration"] == [
+    model = _model([_rf("dosing.duration", "18 months", scope="accrual period")])
+    assert [r.scope for r in model.all_rows() if r.field_id == "dosing.duration"] == [
         "Accrual period",
     ]
     assert {e.scope for e in model.evidence} == {"Accrual period"}

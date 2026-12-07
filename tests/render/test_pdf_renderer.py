@@ -382,30 +382,19 @@ class TestReportText:
             confidence=0.9, contradiction=count.contradiction, quote="after 156 events",
             sources=[Provenance(doc_id="d-rfp", doc_kind="rfp", page=4)],
         )
-        durations = [
-            ResolvedField(
-                field_id="timeline.total_duration", value=v, status="confirmed",
-                confidence=0.95, scope=scope, quote=v,
-                sources=[Provenance(doc_id="d-prot", doc_kind="protocol", page=pg)],
-            )
-            for v, scope, pg in (("about 4 years", "subject", 47), ("42 months", "study", 15))
-        ]
-        state.resolved += [timing, *durations]
+        state.resolved += [timing]
         text = _pdf_text(build_report_pdf(state, _registry(), generated_at="t"))
         text = " ".join(text.split())
-        # The follower's value, its red line, Review, and its page on the right.
+        # Angus Gray, 3 December 2026 (comment 3): the red line, then each
+        # document's side on a line of its own with its page on the right. The
+        # protocol gives 0 analyses, so no timing; its own quote says so.
         assert (
-            "Timing of each interim analysis Only the RFP gives a timing: after 156 events. "
-            "If the protocol is right, there is no interim analysis to time. "
-            "Depends on Disagreement 1 Review RFP p.4"
+            "Timing of each interim analysis Documents disagree — see Disagreement 1 Review "
+            'Protocol: None planned, so no timing — "quote on page 98" Protocol p.98 '
+            "RFP: after 156 events RFP p.4"
         ) in text
-        # The whole study's duration is printed under the patient timeline
-        # (`shown_under`), each part a row with its heading, value, status and page.
-        assert (
-            "Whole study 42 months Confirmed Protocol p.15 "
-            "Time each patient spends in the study about 4 years Confirmed Protocol p.47"
-        ) in text
-        assert text.index("Patient timeline") < text.index("Whole study 42 months")
+        # The whole-study duration was removed on 3 December 2026 (comment 14).
+        assert "Whole study" not in text
 
     def test_no_confidence_is_printed_and_the_two_status_words_are_explained(
         self, fields_yaml_path: Path,
@@ -517,7 +506,6 @@ class TestReportText:
             )
 
         state = RunState(run_id="r-1", resolved=[
-            rf("monitoring.unblinded_required", "likely", 12),
             rf("blinding.unblinded_staff_stated", "true", 52,
                quote="The Unblinded Pharmacist will be provided access."),
             rf("ops.subjects_total", 130, 15, scope="cohort:NEOD001 arm"),
@@ -526,15 +514,17 @@ class TestReportText:
         text = " ".join(_pdf_text(build_report_pdf(state, _registry(), generated_at="t")).split())
         main = text[:text.rindex("Flagged for review", 0, text.index("Appendix A — Evidence"))]
         group = main[main.index("Blinding and Unblinded Monitoring"):]
+        # One unblinded row since 3 December 2026 (comment 15), as a question.
+        label = "Are unblinded staff and monitoring required?"
         assert group.index("Pharmacy monitoring visits") < group.index(
-            "Pharmacy monitoring frequency") < group.index("Unblinded staff stated as required")
-        assert "Unblinded staff stated as required BUDGET Yes Review Protocol p.52" in group
-        assert "Unblinded monitoring likely required" in group
+            "Pharmacy monitoring frequency") < group.index(label)
+        assert f"{label} BUDGET Yes Review Protocol p.52" in group
+        assert "Unblinded monitoring likely required" not in text
         assert "Cohort: NEOD001 arm" in main
         assert "cohort:" not in main
         assert "Part not stated" not in text
         # Appendix A keeps each variable under its own label and the scope as
         # stored, with a capital (addition 3 to stage 6 of the 2026-10-12 plan).
         evidence = text[text.index("Appendix A — Evidence"):]
-        assert "Unblinded monitoring likely required" in evidence
+        assert label in evidence
         assert "Cohort:NEOD001 arm" in evidence

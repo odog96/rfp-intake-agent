@@ -344,10 +344,12 @@ class TestABudgetDriverTheDocumentsState:
     def test_42_months_against_40_dismissed_is_still_reviewed(self, fields_yaml_path) -> None:  # type: ignore[no-untyped-def]
         """The RFP states only a different value, so a person must choose."""
         _use_real_registry(fields_yaml_path)
-        field_id = "timeline.total_duration"
+        # A budget driver whose value is a duration (the whole-study duration
+        # this test used was removed on 3 December 2026).
+        field_id = "dosing.duration"
         records = [
-            self._record({"n": 42, "unit": "months"}, "doc-am", 15, field_id, "study"),
-            self._record({"n": 40, "unit": "months"}, "doc-rfp", 3, field_id, "study"),
+            self._record({"n": 42, "unit": "months"}, "doc-am", 15, field_id, "total"),
+            self._record({"n": 40, "unit": "months"}, "doc-rfp", 3, field_id, "total"),
         ]
         for verdict in ("not_a_conflict", "reconcilable"):
             out = self._gate(
@@ -358,10 +360,10 @@ class TestABudgetDriverTheDocumentsState:
 
     def test_equal_amounts_in_two_documents_are_stated(self, fields_yaml_path) -> None:  # type: ignore[no-untyped-def]
         _use_real_registry(fields_yaml_path)
-        field_id = "timeline.total_duration"
+        field_id = "dosing.duration"
         records = [
-            self._record({"n": 42, "unit": "months"}, "doc-am", 15, field_id, "study"),
-            self._record({"n": 42, "unit": "months"}, "doc-rfp", 3, field_id, "study"),
+            self._record({"n": 42, "unit": "months"}, "doc-am", 15, field_id, "total"),
+            self._record({"n": 42, "unit": "months"}, "doc-rfp", 3, field_id, "total"),
         ]
         out = self._gate(records, {"n": 42, "unit": "months"}, field_id=field_id)
         assert out.status == "confirmed"

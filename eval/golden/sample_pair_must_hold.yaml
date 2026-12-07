@@ -40,6 +40,9 @@
 #                  order, as the list `columns`: `count: assessments` counts
 #                  only the rows of assessments, `count: every_mark` every row
 #                  (the two settings of Prompt C)
+#   no_period      no answered row of `field` gives `key` the value `value`, and
+#                  no visit column of the counted schedule (`from`, `heading`)
+#                  names it by any of `words`
 #   schedule_marks the visit columns chosen by their header words in that
 #                  schedule each have a mark in a row of every consideration
 #                  in `marked` (`schedule_table.considerations` ids in
@@ -110,14 +113,11 @@ facts:
       - {from: amendment, page: 98, value: 0}
       - {from: rfp, page: 4, value: 1}
 
-  - id: 5
-    name: Overall study duration, whole study, is a disagreement, 42 months (amendment) against 40 (RFP)
-    kind: disagreement
-    field: timeline.total_duration
-    scope: study
-    sides:
-      - {from: amendment, amount: {n: 42, unit: [month, months]}}
-      - {from: rfp, amount: {n: 40, unit: [month, months]}}
+  # Fact 5 ("Overall study duration, whole study, is a disagreement, 42 months
+  # (amendment) against 40 (RFP)") was retired on 3 December 2026 (decision C of
+  # docs/PLAN_2026-12-03.md): Angus Gray asked for the whole-study duration to be
+  # removed (comment 14), and timeline.total_duration is gone from the registry.
+  # Its number is not reused.
 
   - id: 6
     name: Placebo matches the study drug is a disagreement, not matching (amendment p.53) against matching (RFP p.3)
@@ -151,17 +151,20 @@ facts:
       - {field: ops.visits_pharmacy_monitoring, from: rfp, amount: {n: 300, unit: [visit, visits]}}
 
   - id: 9
-    name: At least 39 of the registry's fields have a value
+    name: At least 36 of the registry's fields have a value
     kind: coverage
     # 40 of 44 when this fact was written (2026-10-13): four fields could be without a
     # value, three of them because these documents never give one (healthy-volunteer
     # scope, SDV, SDR), so one was slack. On 2026-11-23 the registry became 42 fields for
     # Angus Gray's 29 October asks and SDV and SDR became one field, which these documents
     # do not give either. Two fields are now without a value by design, so the same one
-    # field of slack is 39 of 42. Flagged to Oliver on 2026-11-23.
-    at_least: 39
+    # field of slack is 39 of 42. Flagged to Oliver on 2026-11-23. On 3 December 2026
+    # Angus Gray's comments 13 to 15 removed three fields that held a value on these
+    # documents (the time window, the whole-study duration and the unblinded-monitoring
+    # row), so the registry is 39 fields and the same one field of slack is 36 of 39.
+    at_least: 36
     # The same known failure as fact 8: when this field has no value the
-    # threshold is 38, never lower.
+    # threshold is 35, never lower.
     known_missing:
       - {field: ops.visits_site_selection, known: "CLAUDE.md open item 1, the two-column table on RFP p.3"}
 
@@ -216,3 +219,29 @@ facts:
     timing_starts: Day 1
     columns: 5
     marked: [study_drug_administration]
+
+  # Facts added on 3 December 2026 for Angus Gray's comments (decision C of
+  # docs/PLAN_2026-12-03.md).
+  - id: 15
+    name: Is there a schedule of activities? is one confirmed row, Yes
+    kind: one_row
+    field: visits.schedule_present
+    status: confirmed
+    value: "true"
+
+  - id: 16
+    name: Are unblinded staff and monitoring required? is one confirmed row, Yes, as the amendment states
+    kind: one_row
+    field: blinding.unblinded_staff_stated
+    status: confirmed
+    value: "true"
+
+  - id: 17
+    name: No run-in, shown by Table 1, which has no run-in or lead-in column, and by no passage describing one
+    kind: no_period
+    field: timeline.periods
+    key: component
+    value: run_in
+    from: amendment
+    heading: "Table 1: Schedule of Events"
+    words: [run-in, run in, lead-in, lead in]

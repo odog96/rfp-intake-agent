@@ -416,10 +416,12 @@ class TestHandleConflict:
         from rfp_intake.domain.registry import get_registry
 
         field_def = get_registry().get_field("ops.sites_total")  # source_priority: rfp
+        # Since 3 December 2026 the model's confidence picks nothing, so the RFP
+        # holds one value here and domain authority picks its record.
         records = [
-            _record(75, "rfp1", doc_kind="rfp", confidence=0.90, page=3),
-            _record(80, "rfp1", doc_kind="rfp", confidence=0.95, page=4),
-            _record(75, "proto", doc_kind="protocol", confidence=0.85, page=15),
+            _record(75, "proto", doc_kind="protocol", confidence=0.90, page=3),
+            _record(70, "proto", doc_kind="protocol", confidence=0.95, page=15),
+            _record(80, "rfp1", doc_kind="rfp", confidence=0.85, page=4),
         ]
         c = _candidate(records).model_copy(update={
             "verdict": "conflict", "explanation": "genuine mismatch",
@@ -427,12 +429,12 @@ class TestHandleConflict:
 
         contradiction, fields = _handle_conflict(c, field_def)
 
-        assert contradiction.winning_record_index == 2
+        assert contradiction.winning_record_index == 3
         winner = records[contradiction.winning_record_index - 1]
         assert (fields[0].value, fields[0].quote, fields[0].confidence) == (
             winner.value, winner.quote, winner.confidence,
         )
-        assert fields[0].quote == "quote 80"  # not "quote 75", the first rfp1 record
+        assert fields[0].quote == "quote 80"  # not the first record's "quote 75"
         assert contradiction.resolved_value == 80
         assert contradiction.winning_doc_id == "rfp1"
 
